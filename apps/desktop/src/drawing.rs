@@ -41,8 +41,10 @@ fn paint(painter: &egui::Painter, rect: Rect, strokes: &[Line]) {
     for s in strokes {
         let pts: Vec<Pos2> = s
             .points
-            .chunks_exact(2)
-            .map(|p| rect.min + vec2(p[0] * k, p[1] * k))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|[x, y]| rect.min + vec2(x * k, y * k))
             .collect();
         let stroke = Stroke::new(s.width * k, theme::ink_of(&s.color));
         match pts.len() {
