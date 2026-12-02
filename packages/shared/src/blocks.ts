@@ -16,6 +16,7 @@ export const blockTypes = [
   'quote',
   'code',
   'divider',
+  'drawing',
 ] as const;
 export type BlockType = (typeof blockTypes)[number];
 
@@ -37,8 +38,43 @@ let counter = 0;
 /** Ids only need to be unique within a note (React keys, focus). */
 export const newId = () => `${Date.now().toString(36)}${(counter++).toString(36)}`;
 
-export const newBlock = (type: BlockType = 'paragraph', text = ''): Block =>
-  type === 'todo' ? { id: newId(), type, text, checked: false } : { id: newId(), type, text };
+export const newBlock = (type: BlockType = 'paragraph', text = ''): Block => {
+  if (type === 'todo') return { id: newId(), type, text, checked: false };
+  if (type === 'drawing') return { id: newId(), type, text: text || JSON.stringify(emptyDrawing) };
+  return { id: newId(), type, text };
+};
+
+// ── Drawings ─────────────────────────────────────────────────────────────────
+
+/** Ink colours by role, so a drawing reads on the dark and the light theme. */
+export const inkColors = ['text', 'accent', 'blush', 'green', 'blue'] as const;
+export type InkColor = (typeof inkColors)[number];
+
+export interface Stroke {
+  color: InkColor;
+  width: number;
+  /** x0, y0, x1, y1… in thousandths of the drawing's width, so it scales to any screen. */
+  points: number[];
+}
+
+/** A drawing block keeps this, as JSON, in its text. */
+export interface Drawing {
+  /** Height over width. */
+  aspect: number;
+  strokes: Stroke[];
+}
+
+export const emptyDrawing: Drawing = { aspect: 0.6, strokes: [] };
+
+export function parseDrawing(text: string): Drawing {
+  try {
+    const d = JSON.parse(text) as Drawing;
+    if (typeof d.aspect === 'number' && Array.isArray(d.strokes)) return d;
+  } catch {
+    // Not a drawing: show an empty one rather than fail.
+  }
+  return emptyDrawing;
+}
 
 const lists: BlockType[] = ['bullet', 'numbered', 'todo'];
 
@@ -131,6 +167,8 @@ export function backspaceAtStart(blocks: Block[], index: number): Edit {
     next.splice(index - 1, 1);
     return { blocks: next, focus: index - 1, cursor: 0 };
   }
+  // A drawing is never merged into, nor deleted by Backspace: it is deleted on purpose.
+  if (prev.type === 'drawing') return { blocks, focus: index, cursor: 0 };
   next.splice(index - 1, 2, { ...prev, text: prev.text + block.text });
   return { blocks: next, focus: index - 1, cursor: prev.text.length };
 }
@@ -139,7 +177,8 @@ export function backspaceAtStart(blocks: Block[], index: number): Edit {
 export function setType(blocks: Block[], index: number, type: BlockType): Edit {
   const next = blocks.slice();
   next[index] = { ...newBlock(type), id: blocks[index]!.id };
-  if (type === 'divider') {
+  // Something to type in after a block that has no text of its own.
+  if (type === 'divider' || type === 'drawing') {
     next.splice(index + 1, 0, newBlock());
     return { blocks: next, focus: index + 1, cursor: 0 };
   }
@@ -178,6 +217,7 @@ export const slashKeywords: Record<BlockType, string[]> = {
   quote: ['citation', 'quote'],
   code: ['code'],
   divider: ['separateur', 'divider', 'ligne', 'line'],
+  drawing: ['dessin', 'drawing', 'croquis', 'sketch', 'schema'],
 };
 
 const fold = (s: string) =>
@@ -233,6 +273,7 @@ const prefix: Record<BlockType, string> = {
   quote: '> ',
   code: '',
   divider: '',
+  drawing: '',
 };
 
 export function blocksToMarkdown(blocks: Block[]): string {
@@ -244,6 +285,7 @@ export function blocksToMarkdown(blocks: Block[]): string {
     // List items of one list sit on consecutive lines; everything else is a paragraph.
     if (i > 0) out += prev?.type === block.type && lists.includes(block.type) ? '\n' : '\n\n';
     if (block.type === 'code') out += '```\n' + block.text + '\n```';
+    else if (block.type === 'drawing') out += '```helix-drawing\n' + block.text + '\n```';
     else if (block.type === 'divider') out += '---';
     else if (block.type === 'numbered') out += `${number}. ${block.text}`;
     else if (block.type === 'todo') out += `- [${block.checked ? 'x' : ' '}] ${block.text}`;
@@ -259,9 +301,10 @@ export function markdownToBlocks(markdown: string): Block[] {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
     if (line.trimStart().startsWith('```')) {
+      const drawing = line.trim() === '```helix-drawing';
       const code: string[] = [];
       while (++i < lines.length && !lines[i]!.trimStart().startsWith('```')) code.push(lines[i]!);
-      blocks.push(newBlock('code', code.join('\n')));
+      blocks.push(newBlock(drawing ? 'drawing' : 'code', code.join('\n')));
       continue;
     }
     if (line.trim() === '') continue;

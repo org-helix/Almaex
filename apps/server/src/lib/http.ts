@@ -52,6 +52,16 @@ export async function body<T extends z.ZodType>(req: Request, schema: T): Promis
   return parsed.data;
 }
 
+/** The query string, validated like a body. */
+export function query<T extends z.ZodType>(req: Request, schema: T): z.infer<T> {
+  const parsed = schema.safeParse(Object.fromEntries(new URL(req.url).searchParams));
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]!;
+    throw new HttpError(400, `${issue.path.join('.') || 'query'}: ${issue.message}`);
+  }
+  return parsed.data;
+}
+
 /** A uuid from the path; anything else cannot exist, so it is a 404. */
 export function uuidParam(value: string | undefined): string {
   if (!z.uuid().safeParse(value).success) throw new HttpError(404, 'Not found');

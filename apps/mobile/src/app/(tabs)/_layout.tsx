@@ -1,13 +1,14 @@
-import Feather from '@expo/vector-icons/Feather';
-import { Tabs } from 'expo-router';
-import type { ComponentProps } from 'react';
+import { router, Tabs } from 'expo-router';
+import { CalendarDays, CalendarSync, FileText, Repeat, Settings, type LucideIcon } from 'lucide-react-native';
+import { IconButton } from '../../components/ui';
 import type { ColorValue } from 'react-native';
 import { useApp } from '../../lib/app';
+import { headerStyle } from '../../lib/nav';
+import { fonts } from '../../lib/theme';
 
-const icon =
-  (name: ComponentProps<typeof Feather>['name']) =>
+const icon = (Icon: LucideIcon) =>
   function TabIcon({ color, size }: { color: ColorValue; size: number }) {
-    return <Feather name={name} color={color as string} size={size} />;
+    return <Icon color={color as string} size={size} />;
   };
 
 export default function TabsLayout() {
@@ -15,19 +16,25 @@ export default function TabsLayout() {
   return (
     <Tabs
       screenOptions={{
-        headerStyle: { backgroundColor: colors.canvas },
-        headerTintColor: colors.text,
-        headerShadowVisible: false,
-        tabBarStyle: { backgroundColor: colors.panel, borderTopColor: colors.hairline },
+        ...headerStyle(colors, t.back),
+        tabBarStyle: { backgroundColor: colors.panel, borderTopWidth: 0 },
+        tabBarLabelStyle: { fontFamily: fonts.medium, fontSize: 12 },
         tabBarActiveTintColor: colors.accent,
         tabBarInactiveTintColor: colors.muted,
         sceneStyle: { backgroundColor: colors.canvas },
       }}
     >
-      <Tabs.Screen name="notes" options={{ title: t.tabNotes, headerShown: false, tabBarIcon: icon('file-text') }} />
-      <Tabs.Screen name="planning" options={{ title: t.tabPlanning, tabBarIcon: icon('calendar') }} />
-      <Tabs.Screen name="systems" options={{ title: t.tabSystems, tabBarIcon: icon('repeat') }} />
-      <Tabs.Screen name="settings" options={{ title: t.tabSettings, tabBarIcon: icon('settings') }} />
+      <Tabs.Screen name="notes" options={{ title: t.tabNotes, headerShown: false, tabBarIcon: icon(FileText) }} />
+      <Tabs.Screen
+        name="planning"
+        options={{
+          title: t.tabPlanning,
+          tabBarIcon: icon(CalendarDays),
+          headerRight: () => <IconButton icon={CalendarSync} label={t.calendars} onPress={() => router.push('/calendars')} />,
+        }}
+      />
+      <Tabs.Screen name="systems" options={{ title: t.tabSystems, tabBarIcon: icon(Repeat) }} />
+      <Tabs.Screen name="settings" options={{ title: t.tabSettings, tabBarIcon: icon(Settings) }} />
     </Tabs>
   );
 }

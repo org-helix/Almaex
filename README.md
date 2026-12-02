@@ -1,19 +1,22 @@
 # Helix Study
 
-A free study suite for Android and iOS: notes today, then planning and study systems. It runs on **your own server**, which you install in one tap on a free Vercel account: no Helix account, no ads, no tracking.
-
-This first version (0.1) is the base and the **Notes** module:
+A free study suite for Android and iOS: notes, planning and study systems in one app. It runs on **your own server**, which you install in one tap on a free Vercel account: no Helix account, no ads, no tracking.
 
 - **Guided setup in the app**: “Install my server” walks you through deploying to Vercel (the Postgres database is created for you), then you paste the address and create your account. Nothing to type in a terminal.
-- **Profile**: a few questions after sign-up (level, field, subjects, goals). Each subject gets its own notes folder and a welcome note lists your goals. Planning and Systems will use them too.
+- **Profile**: a few questions after sign-up (level, field, subjects, goals). Each subject gets its own notes folder, a welcome note lists your goals, and the systems that fit your goals are suggested first.
 - **Notes**: folders and notes made of blocks, saved automatically.
   - Markdown shortcuts at the start of a line: `# ` `## ` `### ` headings, `- ` list, `1. ` numbered list, `[] ` checkbox, `> ` quote, ` ``` ` code, `---` divider.
-  - `/` at the start of a line opens the block menu (Notion style), in French or English: `/titre`, `/todo`, `/code`…
+  - `/` at the start of a line opens the block menu (Notion style), in French or English: `/titre`, `/todo`, `/code`, `/dessin`…
   - Inline `**bold**`, `*italic*`, `` `code` ``, `~~strike~~`, shown formatted as you type.
-  - Enter continues a list, Enter on an empty item leaves it, Backspace at the start turns a block back into text and then merges it with the one above. Pasted Markdown becomes blocks.
-  - Export any note as Markdown with the share button.
-- **Planning** (time blocks, tasks, goals, Google Calendar and iCal) and **Systems** (step-by-step methods to follow) are on their way: their tabs are already there.
-- French (default) and English, dark (default) and light, in the Helix look.
+  - **Drawings**: a full-screen canvas for a finger or a stylus, five inks that read on both themes, two widths, undo. A drawing made on a tablet shows the same on a phone.
+  - Enter continues a list, Enter on an empty item leaves it, Backspace at the start turns a block back into text and then merges it with the one above. Pasted Markdown becomes blocks; any note exports as Markdown.
+- **Planning**:
+  - **Day**: an hour-by-hour timeline of your time blocks, with the events of your other calendars beside them (overlaps side by side, all-day events on top, a line for now). Tap an hour to plan a block, link it to a task.
+  - **Tasks**: quick add, then late, today, upcoming, no date and done. Set a due date and a goal, or “Plan it today” to drop it in the next free hour.
+  - **Goals**: why it matters, a target date, and the progress of its tasks.
+  - **Calendars, both ways, without OAuth**: paste the iCal address of Google Calendar, Apple or Outlook to see your classes (recurring events, moved occurrences and time zones included); and subscribe any calendar app to your private feed to see your blocks there.
+- **Systems**: methods you run again and again, step by step: tasks to tick, timers (they keep counting in the background), things to write, ratings out of 5. Seven templates (Pomodoro, active recall, Feynman, exam preparation, Cornell review, weekly review, project kickoff), or your own. Each session is kept; the system shows sessions, this week, days in a row, the average rating and your last ratings.
+- French (default) and English, dark (default) and light, in the Helix look: Bricolage Grotesque and Geist, the Helix palette, Lucide icons. Works on phones and tablets, upright or sideways.
 
 ## Install
 
@@ -46,11 +49,13 @@ packages/shared  What both share: the note blocks, every editing rule, the API s
 
 - **Notes** are a list of blocks (`paragraph`, `h1`–`h3`, `bullet`, `numbered`, `todo`, `quote`, `code`, `divider`) with inline Markdown in their text, so a note converts to and from Markdown without loss. The editing rules (shortcuts, Enter, Backspace, `/` menu, paste) are pure functions in [packages/shared/src/blocks.ts](packages/shared/src/blocks.ts), tested once and reused by a future desktop client.
 - **Accounts**: passwords hashed with scrypt, the app holds a random bearer token (only its SHA-256 is stored on the server), kept in the phone's keychain. Failed sign-ins are limited to 10 per 15 minutes per email. Setup runs once: the `instance` row it inserts is the lock.
+- **Planning**: tasks, goals (progress counted from their tasks) and time blocks live on your server. Outside calendars are fetched by the server (kept 10 minutes) and expanded with [ical.js](https://github.com/kewisch/ical.js); your blocks go out as an iCal feed at a private address you can renew. Overlapping items are laid out by `layoutDay` in [packages/shared/src/planning.ts](packages/shared/src/planning.ts).
+- **Systems** are a list of steps; a session (run) keeps an answer per step. Templates, scores and streaks are in [packages/shared/src/systems.ts](packages/shared/src/systems.ts).
 - **Online-only for now**: the app talks to your server directly. Offline editing with sync comes later.
 
 ## Development
 
-Requires Node 22 or newer.
+Requires Node 22 or newer. The app icon is drawn in [apps/mobile/assets/icon/](apps/mobile/assets/icon/) (`make-icons.sh` renders the PNGs with ImageMagick).
 
 ```bash
 npm install

@@ -6,6 +6,7 @@ import { blockTypes, type Block } from './blocks';
 
 export const studyLevels = ['highschool', 'bachelor', 'master', 'phd', 'other'] as const;
 export const studyGoals = ['organize', 'revise', 'notes', 'focus', 'projects'] as const;
+export type StudyGoal = (typeof studyGoals)[number];
 
 export const profileSchema = z.object({
   level: z.enum(studyLevels),
@@ -32,7 +33,8 @@ const id = z.uuid();
 const blockSchema = z.object({
   id: z.string().min(1).max(40),
   type: z.enum(blockTypes),
-  text: z.string().max(100_000),
+  // Drawings keep their strokes in the text, as JSON.
+  text: z.string().max(500_000),
   checked: z.boolean().optional(),
 });
 const blocks = z.array(blockSchema).max(5_000);

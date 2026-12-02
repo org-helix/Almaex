@@ -3,12 +3,12 @@
  * Backspace, the `/` menu, paste) is a pure function from @helix-study/shared; this file
  * only draws the blocks and moves the focus.
  */
-import Feather from '@expo/vector-icons/Feather';
 import {
   backspaceAtStart,
   editText,
   inlineSpans,
   newBlock,
+  parseDrawing,
   removeBlock,
   setType,
   slashMatches,
@@ -16,21 +16,23 @@ import {
   toggleChecked,
   type Block,
   type BlockType,
+  type Drawing,
   type Edit,
   type InlineStyle,
 } from '@helix-study/shared';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Platform, Pressable, Text, TextInput, View, type TextStyle } from 'react-native';
+import { Square, SquareCheck } from 'lucide-react-native';
+import { Alert, Pressable, Text, TextInput, View, type TextStyle } from 'react-native';
 import { useApp } from '../lib/app';
-import { radius, space } from '../lib/theme';
-
-const mono = Platform.select({ ios: 'Menlo', default: 'monospace' });
+import { fonts, radius, space, type } from '../lib/theme';
+import { DrawingCanvas, DrawingPreview } from './Drawing';
+import { Txt } from './ui';
 
 const sizes: Partial<Record<BlockType, TextStyle>> = {
-  h1: { fontSize: 26, lineHeight: 34, fontWeight: '700' },
-  h2: { fontSize: 21, lineHeight: 28, fontWeight: '700' },
-  h3: { fontSize: 18, lineHeight: 26, fontWeight: '600' },
-  code: { fontSize: 14, lineHeight: 20, fontFamily: mono },
+  h1: { fontFamily: fonts.display, fontSize: 26, lineHeight: 32, letterSpacing: -0.5 },
+  h2: { fontFamily: fonts.display, fontSize: 21, lineHeight: 27, letterSpacing: -0.3 },
+  h3: { fontFamily: fonts.semibold, fontSize: 18, lineHeight: 26 },
+  code: type.mono,
 };
 
 export function BlockEditor({ blocks, onChange }: { blocks: Block[]; onChange: (blocks: Block[]) => void }) {
@@ -39,6 +41,8 @@ export function BlockEditor({ blocks, onChange }: { blocks: Block[]; onChange: (
   const selection = useRef({ start: 0, end: 0 });
   const pending = useRef<{ id: string; cursor?: number } | null>(null);
   const [focused, setFocused] = useState<number | null>(null);
+  /** The drawing block open in the canvas. */
+  const [drawingAt, setDrawingAt] = useState<number | null>(null);
 
   const apply = (edit: Edit, from: number) => {
     if (edit.blocks === blocks) return;
@@ -64,9 +68,9 @@ export function BlockEditor({ blocks, onChange }: { blocks: Block[]; onChange: (
   }, [blocks]);
 
   const spanStyle: Record<InlineStyle, TextStyle> = {
-    bold: { fontWeight: '700' },
+    bold: { fontFamily: fonts.semibold },
     italic: { fontStyle: 'italic' },
-    code: { fontFamily: mono, backgroundColor: colors.tile },
+    code: { fontFamily: fonts.mono, backgroundColor: colors.tile },
     strike: { textDecorationLine: 'line-through' },
     mark: { color: colors.muted },
   };
@@ -101,6 +105,22 @@ export function BlockEditor({ blocks, onChange }: { blocks: Block[]; onChange: (
           );
         }
 
+        if (block.type === 'drawing') {
+          return (
+            <DrawingPreview
+              key={block.id}
+              drawing={parseDrawing(block.text)}
+              onPress={() => setDrawingAt(i)}
+              onLongPress={() =>
+                Alert.alert(t.deleteDrawingConfirm, undefined, [
+                  { text: t.cancel, style: 'cancel' },
+                  { text: t.delete, style: 'destructive', onPress: () => onChange(removeBlock(blocks, i)) },
+                ])
+              }
+            />
+          );
+        }
+
         const query = focused === i ? slashQuery(block.text) : null;
         const matches = query === null ? [] : slashMatches(query);
         const done = block.type === 'todo' && block.checked;
@@ -115,9 +135,11 @@ export function BlockEditor({ blocks, onChange }: { blocks: Block[]; onChange: (
                 (block.type === 'h1' || block.type === 'h2') && { marginTop: space(3) },
               ]}
             >
-              {block.type === 'bullet' && <Text style={{ color: colors.accent, fontSize: 16, lineHeight: 24 }}>•</Text>}
+              {block.type === 'bullet' && <Txt color={colors.accent}>•</Txt>}
               {block.type === 'numbered' && (
-                <Text style={{ color: colors.accent, fontSize: 16, lineHeight: 24, minWidth: 18 }}>{number}.</Text>
+                <Txt color={colors.accent} style={{ minWidth: 18 }}>
+                  {number}.
+                </Txt>
               )}
               {block.type === 'todo' && (
                 <Pressable
@@ -128,7 +150,7 @@ export function BlockEditor({ blocks, onChange }: { blocks: Block[]; onChange: (
                   onPress={() => onChange(toggleChecked(blocks, i))}
                   style={{ paddingTop: 2 }}
                 >
-                  <Feather name={done ? 'check-square' : 'square'} size={20} color={done ? colors.accent : colors.muted} />
+                  {done ? <SquareCheck size={20} color={colors.accent} /> : <Square size={20} color={colors.muted} />}
                 </Pressable>
               )}
               <TextInput
@@ -151,7 +173,8 @@ export function BlockEditor({ blocks, onChange }: { blocks: Block[]; onChange: (
                   if (e.nativeEvent.key === 'Backspace' && start === 0 && end === 0) apply(backspaceAtStart(blocks, i), i);
                 }}
                 style={[
-                  { flex: 1, padding: 0, color: done ? colors.muted : colors.body, fontSize: 16, lineHeight: 24 },
+                  type.body,
+                  { flex: 1, padding: 0, color: done ? colors.muted : colors.body },
                   sizes[block.type],
                   block.type.startsWith('h') && { color: colors.text },
                   done && { textDecorationLine: 'line-through' },
@@ -175,19 +198,22 @@ export function BlockEditor({ blocks, onChange }: { blocks: Block[]; onChange: (
 
             {matches.length > 0 && (
               <View style={{ backgroundColor: colors.panel, borderRadius: radius.md, marginVertical: space(1), overflow: 'hidden' }}>
-                {matches.map((type) => (
+                {matches.map((kind) => (
                   <Pressable
-                    key={type}
+                    key={kind}
                     accessibilityRole="menuitem"
-                    onPress={() => apply(setType(blocks, i, type), i)}
+                    onPress={() => {
+                      apply(setType(blocks, i, kind), i);
+                      if (kind === 'drawing') setDrawingAt(i);
+                    }}
                     style={({ pressed }) => ({
                       paddingHorizontal: space(3),
                       minHeight: 44,
                       justifyContent: 'center',
-                      backgroundColor: pressed ? colors.tile : 'transparent',
+                      backgroundColor: pressed ? colors.fill : 'transparent',
                     })}
                   >
-                    <Text style={{ color: colors.text, fontSize: 15 }}>{t.blockNames[type]}</Text>
+                    <Txt variant="label">{t.blockNames[kind]}</Txt>
                   </Pressable>
                 ))}
               </View>
@@ -197,6 +223,17 @@ export function BlockEditor({ blocks, onChange }: { blocks: Block[]; onChange: (
       })}
       {/* Tapping below the last block writes a new one, as in Notion. */}
       <Pressable accessible={false} onPress={appendBlock} style={{ minHeight: 160 }} />
+      <DrawingCanvas
+        drawing={drawingAt === null ? null : parseDrawing(blocks[drawingAt]?.text ?? '')}
+        onCancel={() => setDrawingAt(null)}
+        onDone={(drawing: Drawing) => {
+          const next = blocks.slice();
+          const block = next[drawingAt!];
+          if (block) next[drawingAt!] = { ...block, text: JSON.stringify(drawing) };
+          setDrawingAt(null);
+          onChange(next);
+        }}
+      />
     </View>
   );
 }

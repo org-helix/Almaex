@@ -1,12 +1,12 @@
-import Feather from '@expo/vector-icons/Feather';
 import type { Folder, FolderContent, Note, NoteSummary } from '@helix-study/shared';
 import { router, Stack, useFocusEffect } from 'expo-router';
+import { ChevronRight, FileText, Folder as FolderIcon, FolderPlus, NotebookPen, Plus } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
-import { Alert, FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
+import { Alert, FlatList, RefreshControl, View } from 'react-native';
 import { errorText, useApp } from '../lib/app';
 import { space } from '../lib/theme';
 import { Prompt, type PromptRequest } from './Prompt';
-import { Body, ErrorText } from './ui';
+import { Empty, ErrorText, IconButton, ListRow, Txt } from './ui';
 
 type Item = { kind: 'folder'; folder: Folder } | { kind: 'note'; note: NoteSummary };
 
@@ -79,21 +79,15 @@ export function FolderView({ folderId }: { folderId: string | null }) {
   ];
   const date = (iso: string) => new Date(iso).toLocaleDateString(lang, { day: 'numeric', month: 'short' });
 
-  const headerButton = (icon: 'folder-plus' | 'plus', label: string, onPress: () => void) => (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={12} style={{ padding: space(1) }}>
-      <Feather name={icon} size={22} color={colors.text} />
-    </Pressable>
-  );
-
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas }}>
       <Stack.Screen
         options={{
           title: folderId ? (content?.folder?.name ?? '') : t.tabNotes,
           headerRight: () => (
-            <View style={{ flexDirection: 'row', gap: space(4) }}>
-              {headerButton('folder-plus', t.newFolder, newFolder)}
-              {headerButton('plus', t.newNote, newNote)}
+            <View style={{ flexDirection: 'row' }}>
+              <IconButton icon={FolderPlus} label={t.newFolder} onPress={newFolder} />
+              <IconButton icon={Plus} label={t.newNote} onPress={newNote} color={colors.accent} />
             </View>
           ),
         }}
@@ -102,40 +96,29 @@ export function FolderView({ folderId }: { folderId: string | null }) {
         data={items}
         keyExtractor={(item) => (item.kind === 'folder' ? item.folder.id : item.note.id)}
         refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={colors.accent} />}
-        contentContainerStyle={{ padding: space(4), gap: space(1) }}
+        contentContainerStyle={{ padding: space(4), gap: space(1), width: '100%', maxWidth: 720, alignSelf: 'center' }}
         ListHeaderComponent={<ErrorText>{error}</ErrorText>}
-        ListEmptyComponent={content ? <Body muted>{t.emptyFolder}</Body> : undefined}
-        renderItem={({ item }) => {
-          const folder = item.kind === 'folder';
-          const title = folder ? item.folder.name : item.note.title || t.untitled;
-          return (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityHint={folder ? undefined : date(item.note.updatedAt)}
-              onPress={() => router.push(folder ? `/notes/${item.folder.id}` : `/note/${item.note.id}`)}
+        ListEmptyComponent={content ? <Empty icon={NotebookPen} title={t.tabNotes} text={t.emptyFolder} /> : undefined}
+        renderItem={({ item }) =>
+          item.kind === 'folder' ? (
+            <ListRow
+              icon={FolderIcon}
+              iconColor={colors.accent}
+              title={item.folder.name}
+              right={<ChevronRight size={18} color={colors.muted} />}
+              onPress={() => router.push(`/notes/${item.folder.id}`)}
               onLongPress={() => options(item)}
-              style={({ pressed }) => ({
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: space(3),
-                minHeight: 52,
-                paddingHorizontal: space(3),
-                borderRadius: 12,
-                backgroundColor: pressed ? colors.tile : colors.panel,
-              })}
-            >
-              <Feather name={folder ? 'folder' : 'file-text'} size={20} color={folder ? colors.accent : colors.muted} />
-              <Text numberOfLines={1} style={{ flex: 1, color: colors.text, fontSize: 16 }}>
-                {title}
-              </Text>
-              {folder ? (
-                <Feather name="chevron-right" size={18} color={colors.muted} />
-              ) : (
-                <Text style={{ color: colors.muted, fontSize: 13 }}>{date(item.note.updatedAt)}</Text>
-              )}
-            </Pressable>
-          );
-        }}
+            />
+          ) : (
+            <ListRow
+              icon={FileText}
+              title={item.note.title || t.untitled}
+              right={<Txt variant="caption">{date(item.note.updatedAt)}</Txt>}
+              onPress={() => router.push(`/note/${item.note.id}`)}
+              onLongPress={() => options(item)}
+            />
+          )
+        }
       />
       <Prompt request={prompt} onClose={() => setPrompt(null)} />
     </View>

@@ -1,7 +1,6 @@
 import type { FolderContent, Health, Note, Session } from '@helix-study/shared';
-import { migrate } from 'drizzle-orm/pglite/migrator';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { createDb } from './db';
+import { call, freshDb } from './test/api';
 import * as folder from './app/api/folders/[id]/route';
 import * as folders from './app/api/folders/route';
 import * as health from './app/api/health/route';
@@ -12,33 +11,10 @@ import * as note from './app/api/notes/[id]/route';
 import * as notes from './app/api/notes/route';
 import * as setup from './app/api/setup/route';
 
-type Handler = (req: Request, ctx?: { params: Promise<Record<string, string>> }) => Promise<Response>;
-
-/** Calls a route handler as Next.js would. */
-async function call<T = unknown>(
-  handler: Handler,
-  { token, body, params = {} }: { token?: string; body?: unknown; params?: Record<string, string> } = {},
-): Promise<{ status: number; data: T }> {
-  const headers: Record<string, string> = { 'content-type': 'application/json' };
-  if (token) headers.authorization = `Bearer ${token}`;
-  const req = new Request('http://test/', {
-    method: body === undefined ? 'GET' : 'POST',
-    headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const res = await handler(req, { params: Promise.resolve(params) });
-  return { status: res.status, data: (await res.json()) as T };
-}
-
 const owner = { name: 'Ada', email: 'Ada@Example.com', password: 'correct horse' };
 let token = '';
 
-beforeAll(async () => {
-  const db = createDb('pglite:memory://');
-  // shortcut: createDb hides the PGlite type; the migrator only needs Drizzle's dialect.
-  await migrate(db as never, { migrationsFolder: `${import.meta.dirname}/../drizzle` });
-  (globalThis as { helixDb?: unknown }).helixDb = db;
-});
+beforeAll(freshDb);
 
 describe('setup and accounts', () => {
   it('reports a fresh server', async () => {

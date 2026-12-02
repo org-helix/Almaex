@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Modal, Pressable, TextInput, View } from 'react-native';
 import { useApp } from '../lib/app';
-import { radius, space } from '../lib/theme';
+import { radius, space, type } from '../lib/theme';
 import { Button, Heading } from './ui';
 
 export interface PromptRequest {
@@ -43,18 +43,14 @@ export function Prompt({ request, onClose }: { request: PromptRequest | null; on
             onChangeText={setValue}
             onSubmitEditing={submit}
             maxLength={100}
-            style={{
-              minHeight: 48,
-              paddingHorizontal: space(3),
-              borderRadius: radius.md,
-              backgroundColor: colors.canvas,
-              color: colors.text,
-              fontSize: 16,
-            }}
+            style={[
+              type.body,
+              { minHeight: 48, paddingHorizontal: space(3), borderRadius: radius.md, backgroundColor: colors.fill, color: colors.text },
+            ]}
           />
           <View style={{ flexDirection: 'row', gap: space(3), justifyContent: 'flex-end' }}>
-            <Button label={t.cancel} kind="ghost" onPress={onClose} />
-            <Button label={t.ok} onPress={submit} disabled={!value.trim()} />
+            <Button label={t.cancel} kind="ghost" compact onPress={onClose} />
+            <Button label={t.ok} compact onPress={submit} disabled={!value.trim()} />
           </View>
         </Pressable>
       </Pressable>

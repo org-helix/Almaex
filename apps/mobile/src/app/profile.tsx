@@ -89,7 +89,7 @@ export default function ProfileScreen() {
       {first && (
         <Button
           label={t.skip}
-          kind="ghost"
+          kind="secondary"
           disabled={busy}
           onPress={() => save({ level: 'other', field: '', subjects: [], goals: [] })}
         />

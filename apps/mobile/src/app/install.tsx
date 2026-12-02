@@ -1,7 +1,8 @@
 import { router } from 'expo-router';
 import * as Linking from 'expo-linking';
-import { Text, View } from 'react-native';
-import { Body, Button, Card, Screen, Title } from '../components/ui';
+import { ExternalLink } from 'lucide-react-native';
+import { View } from 'react-native';
+import { Body, Button, Card, Screen, Title, Txt } from '../components/ui';
 import { useApp } from '../lib/app';
 import { space } from '../lib/theme';
 
@@ -32,29 +33,19 @@ export default function Install() {
       <Card>
         {t.installSteps.map((step, i) => (
           <View key={i} style={{ flexDirection: 'row', gap: space(3) }}>
-            <Text
-              style={{
-                width: 28,
-                height: 28,
-                borderRadius: 14,
-                textAlign: 'center',
-                lineHeight: 28,
-                backgroundColor: colors.accent,
-                color: colors.onAccent,
-                fontWeight: '700',
-                overflow: 'hidden',
-              }}
-            >
-              {i + 1}
-            </Text>
+            <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' }}>
+              <Txt variant="label" color={colors.onAccent}>
+                {i + 1}
+              </Txt>
+            </View>
             <View style={{ flex: 1 }}>
               <Body>{step}</Body>
             </View>
           </View>
         ))}
       </Card>
-      <Button label={t.deploy} onPress={() => Linking.openURL(DEPLOY_URL)} />
-      <Button label={t.deployed} kind="ghost" onPress={() => router.push('/connect')} />
+      <Button label={t.deploy} icon={ExternalLink} onPress={() => Linking.openURL(DEPLOY_URL)} />
+      <Button label={t.deployed} kind="secondary" onPress={() => router.push('/connect')} />
     </Screen>
   );
 }

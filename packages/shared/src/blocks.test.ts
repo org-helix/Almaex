@@ -112,7 +112,7 @@ describe('slash menu', () => {
     expect(slashMatches('tâ')).toEqual(['todo']);
     expect(slashMatches('quote')).toEqual(['quote']);
     expect(slashMatches('liste')).toEqual(['bullet', 'numbered']);
-    expect(slashMatches('')).toHaveLength(10);
+    expect(slashMatches('')).toHaveLength(11);
   });
 
   it('replaces the query with an empty block of the chosen type', () => {

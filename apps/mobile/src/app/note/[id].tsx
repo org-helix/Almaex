@@ -1,23 +1,21 @@
-import Feather from '@expo/vector-icons/Feather';
 import { blocksToMarkdown, newBlock, type Block, type Note } from '@helix-study/shared';
 import { Stack, useLocalSearchParams } from 'expo-router';
+import { Share as ShareIcon } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   Share,
-  Text,
   TextInput,
   View,
 } from 'react-native';
 import { BlockEditor } from '../../components/BlockEditor';
-import { Button, ErrorText } from '../../components/ui';
+import { Button, ErrorText, IconButton, Txt } from '../../components/ui';
 import { errorText, useApp } from '../../lib/app';
-import { space } from '../../lib/theme';
+import { space, type } from '../../lib/theme';
 
 type Draft = { title: string; blocks: Block[] };
 const SAVE_DELAY_MS = 800;
@@ -95,13 +93,11 @@ export default function NoteScreen() {
         options={{
           title: '',
           headerRight: () => (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(4) }}>
-              <Text accessibilityLiveRegion="polite" style={{ color: status === 'error' ? colors.danger : colors.muted, fontSize: 13 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(2) }}>
+              <Txt variant="caption" accessibilityLiveRegion="polite" color={status === 'error' ? colors.danger : colors.muted}>
                 {draft ? statusText : ''}
-              </Text>
-              <Pressable accessibilityRole="button" accessibilityLabel={t.share} hitSlop={12} onPress={share}>
-                <Feather name="share" size={20} color={colors.text} />
-              </Pressable>
+              </Txt>
+              <IconButton icon={ShareIcon} label={t.share} onPress={share} size={20} />
             </View>
           ),
         }}
@@ -125,7 +121,10 @@ export default function NoteScreen() {
         </View>
       ) : (
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={100}>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: space(5), paddingBottom: space(10) }}>
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ paddingHorizontal: space(5), paddingBottom: space(10), width: '100%', maxWidth: 760, alignSelf: 'center' }}
+          >
             <TextInput
               accessibilityLabel={t.titlePlaceholder}
               value={draft.title}
@@ -135,7 +134,7 @@ export default function NoteScreen() {
               maxLength={200}
               multiline
               blurOnSubmit
-              style={{ color: colors.text, fontSize: 30, fontWeight: '700', paddingVertical: space(2), marginBottom: space(2) }}
+              style={[type.display, { color: colors.text, paddingVertical: space(2), marginBottom: space(2) }]}
             />
             <BlockEditor blocks={draft.blocks} onChange={(blocks) => update({ ...draft, blocks })} />
           </ScrollView>
