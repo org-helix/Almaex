@@ -1,0 +1,73 @@
+; helix-study installer for Windows (Inno Setup 6).
+;
+; Build helix-study first, then from the repository root:
+;   iscc packaging\windows\helix-study.iss
+; The installer lands in dist\helix-study-windows-setup.exe.
+;
+; Installs for the current user by default: no administrator rights, no UAC prompt.
+; IT staff can install for every user of the machine with:  helix-study-windows-setup.exe /ALLUSERS
+; Silent install:  helix-study-windows-setup.exe /VERYSILENT /SUPPRESSMSGBOXES
+
+#define AppName "Helix Study"
+#define Exe "..\..\target\release\helix-study.exe"
+#ifndef AppVersion
+  #define AppVersion GetStringFileInfo(Exe, "ProductVersion")
+#endif
+
+[Setup]
+; Never change AppId: it is how Windows recognises Helix Study for updates and uninstall.
+AppId={{FF4D5A7A-DCC2-43EF-AAFB-9CDC7B753F6E}
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppVerName={#AppName} {#AppVersion}
+AppPublisher=Helix
+AppPublisherURL=https://github.com/org-helix
+AppSupportURL=https://github.com/org-helix/helix-study/issues
+AppUpdatesURL=https://github.com/org-helix/helix-study/releases
+VersionInfoVersion={#AppVersion}
+VersionInfoProductName={#AppName}
+VersionInfoDescription={#AppName} setup
+
+DefaultDirName={autopf}\{#AppName}
+DefaultGroupName={#AppName}
+DisableProgramGroupPage=yes
+DisableDirPage=auto
+DisableReadyPage=yes
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=commandline
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0
+
+CloseApplications=yes
+UninstallDisplayIcon={app}\helix-study.exe
+UninstallDisplayName={#AppName}
+
+WizardStyle=modern
+SetupIconFile=..\..\assets\icon\helix-study.ico
+WizardImageFile=wizard-100.bmp,wizard-125.bmp,wizard-150.bmp,wizard-200.bmp
+WizardSmallImageFile=wizard-small-100.bmp,wizard-small-125.bmp,wizard-small-150.bmp,wizard-small-200.bmp
+ShowLanguageDialog=auto
+
+OutputDir=..\..\dist
+OutputBaseFilename=helix-study-windows-setup
+Compression=lzma2/max
+SolidCompression=yes
+
+[Languages]
+Name: "fr"; MessagesFile: "compiler:Languages\French.isl"
+Name: "en"; MessagesFile: "compiler:Default.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+
+[Files]
+Source: "{#Exe}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\assets\fonts\OFL-*.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
+
+[Icons]
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\helix-study.exe"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\helix-study.exe"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\helix-study.exe"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   backspaceAtStart,
@@ -141,6 +142,17 @@ describe('inlineSpans', () => {
 });
 
 describe('Markdown', () => {
+  // The same file is read by the desktop app's tests (apps/desktop/src/rules.rs): both
+  // implementations must give back exactly this text.
+  it('round-trips the fixture shared with the desktop app', () => {
+    const md = readFileSync(new URL('../fixtures/roundtrip.md', import.meta.url), 'utf8');
+    expect(blocksToMarkdown(markdownToBlocks(md))).toBe(md);
+    expect(markdownToBlocks(md).map((b) => b.type)).toEqual([
+      'h1', 'paragraph', 'h2', 'bullet', 'bullet', 'numbered', 'numbered', 'todo', 'todo', 'quote', 'code', 'divider', 'drawing', 'h3',
+    ]);
+  });
+
+
   it('round-trips every block type', () => {
     const md = [
       '# Cours',

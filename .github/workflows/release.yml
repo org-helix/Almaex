@@ -1,9 +1,12 @@
 name: Release
 
-# Push a tag like v0.1.0 to build the Android app and publish a GitHub release with
-#   helix-study-android.apk
-# The file name carries no version, so .../releases/latest/download/helix-study-android.apk
-# always points at the newest one. Run by hand to only build the APK (as an artifact).
+# Push a tag like v0.1.0 to build the apps and publish a GitHub release with
+#   helix-study-android.apk          Android
+#   helix-study-windows-setup.exe    Windows installer (current user, no admin rights)
+#   helix-study-macos.dmg            macOS universal app (Apple Silicon and Intel)
+#   helix-study-linux.AppImage       Linux, one executable file (x86-64)
+# The file names carry no version, so .../releases/latest/download/<file> always points at
+# the newest one. Run by hand to only build the APK (as an artifact).
 # Release notes come from docs/releases/<tag>.md when that file exists, otherwise they are
 # generated from the commits.
 #
@@ -75,9 +78,61 @@ jobs:
           path: apps/mobile/dist/helix-study-android.apk
           if-no-files-found: error
 
+  desktop:
+    name: desktop (${{ matrix.name }})
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { name: windows, os: windows-latest, file: helix-study-windows-setup.exe }
+          - { name: macos, os: macos-latest, file: helix-study-macos.dmg }
+          # Oldest supported Ubuntu: the AppImage then runs on any newer glibc.
+          - { name: linux, os: ubuntu-22.04, file: helix-study-linux.AppImage }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.name == 'macos' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop
+          key: ${{ matrix.name }}
+      - name: Linux system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev
+      - run: cargo test --locked
+      - name: Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo build --release --locked
+          $setup = "$env:RUNNER_TEMP\innosetup-6.7.4.exe"
+          Invoke-WebRequest -Uri https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe -OutFile $setup
+          if ((Get-FileHash $setup -Algorithm SHA256).Hash -ne 'A549929319F9120716677C685535CA4671E4B937B5FDC87E2585F32D8EB30E8C') { throw 'Inno Setup checksum mismatch' }
+          Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER',"/DIR=$env:RUNNER_TEMP\inno" -Wait
+          & "$env:RUNNER_TEMP\inno\ISCC.exe" packaging\windows\helix-study.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: macOS disk image
+        if: runner.os == 'macOS'
+        run: bash packaging/macos/build-dmg.sh
+      - name: Linux AppImage
+        if: runner.os == 'Linux'
+        run: bash packaging/linux/build-appimage.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.file }}
+          path: apps/desktop/dist/${{ matrix.file }}
+          if-no-files-found: error
+
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: apk
+    needs: [apk, desktop]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -85,8 +140,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: helix-study-android.apk
           path: dist
+          merge-multiple: true
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -96,7 +151,7 @@ jobs:
           else
             notes=(--generate-notes)
           fi
-          gh release create "$GITHUB_REF_NAME" dist/helix-study-android.apk \
+          gh release create "$GITHUB_REF_NAME" dist/* \
             --title "Helix Study $GITHUB_REF_NAME" \
             "${notes[@]}" \
             --verify-tag

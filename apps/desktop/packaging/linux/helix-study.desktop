@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Helix Study
+GenericName=Study suite
+GenericName[fr]=Suite d’études
+Comment=Notes, planning and study systems, on your own server
+Comment[fr]=Notes, planning et systèmes d’étude, sur votre propre serveur
+Exec=helix-study
+Icon=helix-study
+Terminal=false
+Categories=Education;Office;
+Keywords=notes;planning;study;revision;calendar;étude;révision;
+StartupWMClass=helix-study

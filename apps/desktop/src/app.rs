@@ -1,0 +1,452 @@
+//! The window: title bar, side menu, and the section on screen. Until the user is signed in
+//! (and has answered the profile questions), the arrival screens take the whole window.
+
+use crate::api::{self, Client, Pending};
+use crate::i18n::{self, Lang, tr};
+use crate::model::User;
+use crate::onboarding::{Arrival, Outcome};
+use crate::theme::{self, pal};
+use crate::ui::Toast;
+use crate::{motion, notes, planning, secrets, settings, systems, titlebar};
+use eframe::egui::{self, CornerRadius, Margin, Sense, vec2};
+use lucide_icons::Icon;
+use serde::{Deserialize, Serialize};
+
+/// What is remembered between sessions (the token itself is in the system keychain).
+#[derive(Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub server: Option<String>,
+    pub lang: Lang,
+    pub dark: bool,
+    /// None: follow the system's animation setting.
+    pub motion: Option<bool>,
+    pub notes_grid: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            server: None,
+            lang: i18n::system_lang(),
+            dark: true,
+            motion: None,
+            notes_grid: false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Section {
+    Notes,
+    Planning,
+    Systems,
+    Settings,
+}
+
+impl Section {
+    fn label(self) -> &'static str {
+        match self {
+            Section::Notes => tr("Notes", "Notes"),
+            Section::Planning => tr("Planning", "Planning"),
+            Section::Systems => tr("Systèmes", "Systems"),
+            Section::Settings => tr("Réglages", "Settings"),
+        }
+    }
+    fn icon(self) -> Icon {
+        match self {
+            Section::Notes => Icon::FileText,
+            Section::Planning => Icon::CalendarDays,
+            Section::Systems => Icon::Repeat,
+            Section::Settings => Icon::Settings,
+        }
+    }
+}
+
+enum Stage {
+    /// Reading the account behind the saved session.
+    Starting(Pending<User>),
+    Offline(String),
+    Arrival(Box<Arrival>),
+    Ready,
+}
+
+/// What a toast's Undo button runs (on a worker thread).
+pub type Undo = Box<dyn FnOnce(&Client) + Send>;
+/// A toast and its Undo.
+pub type ToastSlot = Option<(Toast, Option<Undo>)>;
+
+/// What every section gets to work with.
+pub struct Env<'a> {
+    pub client: &'a Client,
+    pub user: &'a mut User,
+    pub settings: &'a mut Settings,
+    pub toast: &'a mut ToastSlot,
+    pub signed_out: &'a mut bool,
+}
+
+impl Env<'_> {
+    /// Shows a message; `undo` runs (on a worker thread) if its button is clicked.
+    pub fn toast(&mut self, ctx: &egui::Context, text: String, undo: Option<Undo>) {
+        let action = undo.is_some().then(|| tr("Annuler", "Undo").to_owned());
+        *self.toast = Some((Toast::new(ctx, text, action), undo));
+    }
+}
+
+pub struct App {
+    settings: Settings,
+    client: Option<Client>,
+    user: Option<User>,
+    stage: Stage,
+    section: Section,
+    notes: notes::Notes,
+    planning: planning::Planning,
+    systems: systems::Systems,
+    settings_page: settings::SettingsPage,
+    toast: ToastSlot,
+    frames: u32,
+}
+
+impl App {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let settings: Settings = cc
+            .storage
+            .and_then(|s| eframe::get_value(s, "settings"))
+            .unwrap_or_default();
+        i18n::set_lang(settings.lang);
+        theme::install(&cc.egui_ctx, settings.dark);
+        motion::set_enabled(
+            &cc.egui_ctx,
+            settings.motion.unwrap_or_else(motion::system_allows_motion),
+        );
+
+        // Development: HELIX_SERVER and HELIX_TOKEN open a session without the keychain.
+        let dev = std::env::var("HELIX_SERVER")
+            .ok()
+            .zip(std::env::var("HELIX_TOKEN").ok());
+        let session = dev.or_else(|| {
+            settings
+                .server
+                .as_deref()
+                .and_then(|s| secrets::load(s).map(|t| (s.to_owned(), t)))
+        });
+        let (client, stage) = match session {
+            Some((server, token)) => {
+                let client = Client::new(&server, Some(token));
+                let c = client.clone();
+                let pending = api::spawn(&cc.egui_ctx, move || c.get("/api/me"));
+                (Some(client), Stage::Starting(pending))
+            }
+            None => (
+                None,
+                Stage::Arrival(Box::new(Arrival::new(settings.server.clone()))),
+            ),
+        };
+        App {
+            settings,
+            client,
+            user: None,
+            stage,
+            section: Section::Notes,
+            notes: Default::default(),
+            planning: Default::default(),
+            systems: Default::default(),
+            settings_page: Default::default(),
+            toast: None,
+            frames: 0,
+        }
+    }
+
+    fn sign_out(&mut self, forget_token: bool) {
+        if let (Some(server), true) = (&self.settings.server, forget_token) {
+            if let Some(client) = self.client.clone() {
+                // Ends the session on the server too; the window doesn't wait for it.
+                std::thread::spawn(move || {
+                    let _ = client
+                        .post::<serde_json::Value>("/api/auth/logout", &serde_json::json!({}));
+                });
+            }
+            secrets::forget(server);
+        }
+        self.client = None;
+        self.user = None;
+        self.notes = Default::default();
+        self.planning = Default::default();
+        self.systems = Default::default();
+        self.stage = Stage::Arrival(Box::new(Arrival::new(self.settings.server.clone())));
+    }
+
+    fn sidebar(&mut self, ui: &mut egui::Ui) {
+        let c = pal();
+        egui::Frame::new()
+            .fill(c.panel)
+            .corner_radius(CornerRadius::same(16))
+            .inner_margin(Margin::same(12))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.set_min_height(ui.available_height());
+                ui.add_space(4.0);
+                let mut active = None;
+                for section in [Section::Notes, Section::Planning, Section::Systems] {
+                    if let Some(rect) = self.nav_item(ui, section) {
+                        active = Some(rect);
+                    }
+                }
+                let room = ui.available_height() - 44.0;
+                ui.add_space(room.max(8.0));
+                if let Some(rect) = self.nav_item(ui, Section::Settings) {
+                    active = Some(rect);
+                }
+                // The red mark glides to the open section.
+                if let Some(rect) = active {
+                    let y = motion::glide(
+                        ui.ctx(),
+                        egui::Id::unique("nav-mark"),
+                        rect.center().y,
+                        0.2,
+                        false,
+                    );
+                    ui.painter().rect_filled(
+                        egui::Rect::from_center_size(
+                            egui::pos2(rect.left() + 1.5, y),
+                            vec2(3.0, 18.0),
+                        ),
+                        CornerRadius::same(2),
+                        theme::ink_of("accent"),
+                    );
+                }
+            });
+    }
+
+    /// One entry of the side menu; its rect when it is the open section.
+    fn nav_item(&mut self, ui: &mut egui::Ui, section: Section) -> Option<egui::Rect> {
+        let c = pal();
+        let on = self.section == section;
+        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click());
+        let fill = if on {
+            c.selected
+        } else if resp.hovered() {
+            c.fill
+        } else {
+            egui::Color32::TRANSPARENT
+        };
+        let p = ui.painter();
+        p.rect_filled(rect, CornerRadius::same(10), fill);
+        let color = if on { c.text } else { c.muted };
+        p.text(
+            rect.left_center() + vec2(14.0, 0.0),
+            egui::Align2::LEFT_CENTER,
+            section.icon().unicode().to_string(),
+            egui::FontId::new(17.0, theme::icons()),
+            color,
+        );
+        p.text(
+            rect.left_center() + vec2(42.0, 0.0),
+            egui::Align2::LEFT_CENTER,
+            section.label(),
+            egui::FontId::new(14.0, theme::medium()),
+            color,
+        );
+        if resp.clicked() {
+            self.section = section;
+        }
+        ui.add_space(4.0);
+        on.then_some(rect)
+    }
+}
+
+impl eframe::App for App {
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        eframe::set_value(storage, "settings", &self.settings);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        i18n::set_lang(self.settings.lang);
+        self.dev_screenshot(&ctx);
+
+        if let Stage::Starting(pending) = &self.stage {
+            match pending.poll() {
+                Some(Ok(user)) => {
+                    self.stage = if user.profile.is_some() {
+                        Stage::Ready
+                    } else {
+                        Stage::Arrival(Box::new(Arrival::profile(None)))
+                    };
+                    self.user = Some(user);
+                }
+                Some(Err(api::ApiError::Status(401, _))) => self.sign_out(true),
+                Some(Err(e)) => self.stage = Stage::Offline(e.message()),
+                None => {}
+            }
+        }
+
+        let window = ui.max_rect();
+        let title = match &self.stage {
+            Stage::Ready => self.section.label(),
+            _ => "",
+        };
+        egui::Panel::top("titlebar")
+            .exact_size(titlebar::HEIGHT)
+            .frame(egui::Frame::new().fill(pal().canvas))
+            .show(ui, |ui| titlebar::show(ui, title));
+
+        let ready = matches!(self.stage, Stage::Ready);
+        if ready {
+            egui::Panel::left("nav")
+                .resizable(false)
+                .show_separator_line(false)
+                .exact_size(232.0)
+                .frame(egui::Frame::new().fill(pal().canvas).inner_margin(Margin {
+                    left: 12,
+                    right: 0,
+                    top: 4,
+                    bottom: 12,
+                }))
+                .show(ui, |ui| self.sidebar(ui));
+        }
+
+        let mut signed_out = false;
+        egui::CentralPanel::no_frame().show(ui, |ui| {
+            egui::Frame::new()
+                .fill(pal().canvas)
+                .inner_margin(Margin::same(12))
+                .show(ui, |ui| {
+                    ui.set_min_size(ui.available_size());
+                    self.section_or_arrival(ui, &ctx, &mut signed_out);
+                });
+        });
+        titlebar::resize_edges(ui, window);
+
+        if let Some((toast, _)) = &self.toast {
+            match toast.show(&ctx) {
+                Some(true) => {
+                    if let (Some((_, Some(undo))), Some(client)) =
+                        (self.toast.take(), self.client.clone())
+                    {
+                        let ctx2 = ctx.clone();
+                        std::thread::spawn(move || {
+                            undo(&client);
+                            ctx2.request_repaint();
+                        });
+                        self.notes.reload_all();
+                    }
+                }
+                Some(false) => self.toast = None,
+                None => {}
+            }
+        }
+        if signed_out {
+            self.sign_out(true);
+        }
+    }
+}
+
+impl App {
+    /// Development only: `HELIX_SCREENSHOT=out.png` saves the window after it has settled
+    /// and quits; `HELIX_SECTION=planning` (notes, systems, settings) opens that section.
+    fn dev_screenshot(&mut self, ctx: &egui::Context) {
+        let Ok(path) = std::env::var("HELIX_SCREENSHOT") else {
+            return;
+        };
+        self.frames += 1;
+        if self.frames == 1 {
+            self.section = match std::env::var("HELIX_SECTION").as_deref() {
+                Ok("planning") => Section::Planning,
+                Ok("systems") => Section::Systems,
+                Ok("settings") => Section::Settings,
+                _ => Section::Notes,
+            };
+        }
+        let wait: u32 = std::env::var("HELIX_FRAMES")
+            .ok()
+            .and_then(|f| f.parse().ok())
+            .unwrap_or(90);
+        if self.frames == wait {
+            ctx.request_screenshot(move |image| {
+                let bytes: Vec<u8> = image.pixels.iter().flat_map(|p| p.to_array()).collect();
+                let [w, h] = image.size;
+                let _ = image::save_buffer(
+                    &path,
+                    &bytes,
+                    w as u32,
+                    h as u32,
+                    image::ExtendedColorType::Rgba8,
+                );
+                std::process::exit(0);
+            });
+        }
+        std::thread::sleep(std::time::Duration::from_millis(16));
+        ctx.request_repaint();
+    }
+
+    fn section_or_arrival(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        signed_out: &mut bool,
+    ) {
+        match &mut self.stage {
+            Stage::Starting(_) => {
+                ui.centered_and_justified(|ui| ui.spinner());
+            }
+            Stage::Offline(message) => {
+                let message = message.clone();
+                ui.vertical_centered(|ui| {
+                    ui.add_space(ui.available_height() / 3.0);
+                    ui.label(theme::title(tr(
+                        "Pas de connexion au serveur",
+                        "No connection to the server",
+                    )));
+                    ui.label(theme::muted(message));
+                    ui.add_space(12.0);
+                    if theme::primary_button(ui, tr("Réessayer", "Try again")).clicked()
+                        && let Some(client) = self.client.clone()
+                    {
+                        self.stage =
+                            Stage::Starting(api::spawn(ctx, move || client.get("/api/me")));
+                    }
+                    if theme::ghost_button(ui, tr("Se déconnecter", "Sign out")).clicked() {
+                        *signed_out = true;
+                    }
+                });
+            }
+            Stage::Arrival(arrival) => match arrival.show(ui, self.client.as_ref()) {
+                Some(Outcome::SignedIn(server, session)) => {
+                    secrets::save(&server, &session.token);
+                    self.settings.server = Some(server.clone());
+                    self.client = Some(Client::new(&server, Some(session.token)));
+                    self.stage = if session.user.profile.is_some() {
+                        Stage::Ready
+                    } else {
+                        Stage::Arrival(Box::new(Arrival::profile(None)))
+                    };
+                    self.user = Some(session.user);
+                }
+                Some(Outcome::Profile(user)) => {
+                    self.user = Some(user);
+                    self.stage = Stage::Ready;
+                }
+                None => {}
+            },
+            Stage::Ready => {
+                let (Some(client), Some(user)) = (self.client.clone(), self.user.as_mut()) else {
+                    return;
+                };
+                let mut env = Env {
+                    client: &client,
+                    user,
+                    settings: &mut self.settings,
+                    toast: &mut self.toast,
+                    signed_out,
+                };
+                match self.section {
+                    Section::Notes => self.notes.show(ui, &mut env),
+                    Section::Planning => self.planning.show(ui, &mut env),
+                    Section::Systems => self.systems.show(ui, &mut env),
+                    Section::Settings => self.settings_page.show(ui, &mut env),
+                }
+            }
+        }
+    }
+}

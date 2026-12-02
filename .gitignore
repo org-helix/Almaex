@@ -14,3 +14,8 @@ apps/mobile/.expo/
 apps/mobile/dist/
 apps/mobile/ios/
 apps/mobile/android/
+
+# desktop
+apps/desktop/target/
+apps/desktop/dist/
+apps/desktop/tools/make-icons/target/

@@ -1,6 +1,6 @@
 # Helix Study
 
-A free study suite for Android and iOS: notes, planning and study systems in one app. It runs on **your own server**, which you install in one tap on a free Vercel account: no Helix account, no ads, no tracking.
+A free study suite for Android, iOS, Windows, macOS and Linux: notes, planning and study systems in one app. It runs on **your own server**, which you install in one tap on a free Vercel account: no Helix account, no ads, no tracking.
 
 - **Guided setup in the app**: “Install my server” walks you through deploying to Vercel (the Postgres database is created for you), then you paste the address and create your account. Nothing to type in a terminal.
 - **Profile**: a few questions after sign-up (level, field, subjects, goals). Each subject gets its own notes folder, a welcome note lists your goals, and the systems that fit your goals are suggested first.
@@ -29,6 +29,13 @@ A free study suite for Android and iOS: notes, planning and study systems in one
 |---|---|
 | Android 7+ | [`helix-study-android.apk`](https://github.com/org-helix/helix-study/releases/latest/download/helix-study-android.apk): open it on the phone and allow the install. |
 | iOS | Not published yet (it needs an Apple developer account). Run it from source with Expo Go, see [Development](#development). |
+| Windows 10 and 11 | [`helix-study-windows-setup.exe`](https://github.com/org-helix/helix-study/releases/latest/download/helix-study-windows-setup.exe): installs for your account, no administrator rights. |
+| macOS 11 or later | [`helix-study-macos.dmg`](https://github.com/org-helix/helix-study/releases/latest/download/helix-study-macos.dmg): drag Helix Study to Applications. |
+| Linux (x86-64) | [`helix-study-linux.AppImage`](https://github.com/org-helix/helix-study/releases/latest/download/helix-study-linux.AppImage): `chmod +x`, then run it. |
+
+The desktop downloads are not code-signed yet: Windows SmartScreen asks to confirm (**More info → Run anyway**), and macOS the first time (**System Settings → Privacy & Security → Open Anyway**).
+
+**On the desktop**, Notes sit in three columns (folders, notes, the open note) and are written in Markdown, formatted as you type: `# ` headings, `**bold**`, `- [ ] ` boxes you tick with a click or Ctrl+Enter, drawings with the mouse or a pen. Right-click for actions; drag a note onto a folder to move it. The planning day is drawn across the hours with the mouse. The session token stays in the system keychain.
 
 ### 2. Your server
 
@@ -46,14 +53,16 @@ The server is a plain Next.js app on any Postgres: it also runs elsewhere (`DATA
 
 ```
 apps/mobile      Expo (React Native) app, Expo Router
+apps/desktop     Native app for Windows, macOS and Linux: Rust and egui, like the other Helix apps
 apps/server      Next.js API on Postgres (Drizzle), deployed on Vercel
-packages/shared  What both share: the note blocks, every editing rule, the API schemas
+packages/shared  What the apps share: the note blocks, every editing rule, the API schemas
 ```
 
 - **Notes** are a list of blocks (`paragraph`, `h1`–`h3`, `bullet`, `numbered`, `todo`, `quote`, `code`, `divider`) with inline Markdown in their text, so a note converts to and from Markdown without loss. The editing rules (shortcuts, Enter, Backspace, `/` menu, paste) are pure functions in [packages/shared/src/blocks.ts](packages/shared/src/blocks.ts), tested once and reused by a future desktop client.
 - **Accounts**: passwords hashed with scrypt, the app holds a random bearer token (only its SHA-256 is stored on the server), kept in the phone's keychain. Failed sign-ins are limited to 10 per 15 minutes per email. Setup runs once: the `instance` row it inserts is the lock.
 - **Planning**: tasks, goals (progress counted from their tasks) and time blocks live on your server. Outside calendars are fetched by the server (kept 10 minutes) and expanded with [ical.js](https://github.com/kewisch/ical.js); your blocks go out as an iCal feed at a private address you can renew. Overlapping items are laid out by `layoutDay` in [packages/shared/src/planning.ts](packages/shared/src/planning.ts).
 - **Systems** are a list of steps; a session (run) keeps an answer per step. Templates, scores and streaks are in [packages/shared/src/systems.ts](packages/shared/src/systems.ts).
+- **The desktop app** ports the rules it needs to Rust ([apps/desktop/src/rules.rs](apps/desktop/src/rules.rs)). Both implementations read the same fixture ([packages/shared/fixtures](packages/shared/fixtures)) in their tests, so a note written on one opens the same on the other. The system templates come from the server (`/api/templates`).
 - **Online-only for now**: the app talks to your server directly. Offline editing with sync comes later.
 
 ## Development
@@ -66,6 +75,14 @@ npm run server   # API on http://localhost:3000, with an embedded database (PGli
 npm run mobile   # Expo: scan the QR code with Expo Go, then use http://<your computer's IP>:3000 as the server
 npm test         # editor rules and API tests
 npm run check    # type-check the three packages
+```
+
+Desktop app (Rust 1.88 or newer; on Linux, the X11/Wayland development libraries listed in `.github/workflows/ci.yml`):
+
+```bash
+cd apps/desktop
+cargo run              # sign in with the local server's address, http://localhost:3000
+cargo test             # rules, editor, drawings (with the shared fixture)
 ```
 
 After changing [apps/server/src/db/schema.ts](apps/server/src/db/schema.ts), run `npm run db:generate -w @helix-study/server` and commit the new migration in `apps/server/drizzle/`.

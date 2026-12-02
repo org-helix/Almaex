@@ -14,6 +14,7 @@ import * as systemRuns from './app/api/systems/[id]/runs/route';
 import * as systems from './app/api/systems/route';
 import * as task from './app/api/tasks/[id]/route';
 import * as tasks from './app/api/tasks/route';
+import * as templateList from './app/api/templates/route';
 import * as block from './app/api/timeblocks/[id]/route';
 import * as blocks from './app/api/timeblocks/route';
 import { readEvents } from './lib/ical';
@@ -206,6 +207,12 @@ describe('systems', () => {
 
     await call(system.DELETE, { token, params: { id } });
     expect((await call(system.GET, { token, params: { id } })).status).toBe(404);
+  });
+
+  it('serves the templates to clients that don’t bundle them', async () => {
+    const { data } = await call<{ id: string; title: { fr: string; en: string } }[]>(templateList.GET);
+    expect(data.map((t) => t.id)).toEqual(templates.map((t) => t.id));
+    expect(data[0]!.title.fr).toBe('Session Pomodoro');
   });
 
   it('refuses a system without steps', async () => {
