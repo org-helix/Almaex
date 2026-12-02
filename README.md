@@ -5,6 +5,9 @@ A free study suite for Android and iOS: notes, planning and study systems in one
 - **Guided setup in the app**: “Install my server” walks you through deploying to Vercel (the Postgres database is created for you), then you paste the address and create your account. Nothing to type in a terminal.
 - **Profile**: a few questions after sign-up (level, field, subjects, goals). Each subject gets its own notes folder, a welcome note lists your goals, and the systems that fit your goals are suggested first.
 - **Notes**: folders and notes made of blocks, saved automatically.
+  - As a list or a grid of cards with the start of each note; Folders or Recent (every folder) at the top level.
+  - Swipe a note to edit it (rename, pin to the top, move to another folder) or delete it, with Undo. Hold a folder to rename or delete it.
+  - A **trash** keeps deleted notes 30 days: restore, delete for good, or empty it. Deleting a folder sends its notes there.
   - Markdown shortcuts at the start of a line: `# ` `## ` `### ` headings, `- ` list, `1. ` numbered list, `[] ` checkbox, `> ` quote, ` ``` ` code, `---` divider.
   - `/` at the start of a line opens the block menu (Notion style), in French or English: `/titre`, `/todo`, `/code`, `/dessin`…
   - Inline `**bold**`, `*italic*`, `` `code` ``, `~~strike~~`, shown formatted as you type.
@@ -15,8 +18,8 @@ A free study suite for Android and iOS: notes, planning and study systems in one
   - **Tasks**: quick add, then late, today, upcoming, no date and done. Set a due date and a goal, or “Plan it today” to drop it in the next free hour.
   - **Goals**: why it matters, a target date, and the progress of its tasks.
   - **Calendars, both ways, without OAuth**: paste the iCal address of Google Calendar, Apple or Outlook to see your classes (recurring events, moved occurrences and time zones included); and subscribe any calendar app to your private feed to see your blocks there.
-- **Systems**: methods you run again and again, step by step: tasks to tick, timers (they keep counting in the background), things to write, ratings out of 5. Seven templates (Pomodoro, active recall, Feynman, exam preparation, Cornell review, weekly review, project kickoff), or your own. Each session is kept; the system shows sessions, this week, days in a row, the average rating and your last ratings.
-- French (default) and English, dark (default) and light, in the Helix look: Bricolage Grotesque and Geist, the Helix palette, Lucide icons. Works on phones and tablets, upright or sideways.
+- **Systems**: methods you run again and again, step by step: tasks to tick, timers (they keep counting in the background), things to write, ratings out of 5. Seven templates (Pomodoro, active recall, Feynman, exam preparation, Cornell review, weekly review, project kickoff), on a shelf of blocks drawn in three-quarter view, or your own. Each session is kept; the system shows sessions, this week, days in a row, the average rating and your last ratings.
+- French (default) and English, dark (default) and light, in the Helix look: Bricolage Grotesque and Geist, the Helix palette, Lucide icons. Works on phones and tablets, upright or sideways; tablets get a side menu and use their whole width. Ticked tasks, finished sessions and reached goals answer with a short animation and a vibration, following the system's "reduce motion" setting.
 
 ## Install
 
