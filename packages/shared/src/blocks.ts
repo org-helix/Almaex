@@ -260,6 +260,17 @@ export function inlineSpans(text: string): Span[] {
   return spans;
 }
 
+/** The start of a note's text, without Markdown, for cards and lists. Drawings and code are left out. */
+export function notePreview(blocks: Block[], max = 160): string {
+  const text = blocks
+    .filter((b) => b.type !== 'drawing' && b.type !== 'divider' && b.type !== 'code')
+    .map((b) => inlineSpans(b.text).filter((s) => s.style !== 'mark').map((s) => s.text).join(''))
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+}
+
 // ── Markdown ─────────────────────────────────────────────────────────────────
 
 const prefix: Record<BlockType, string> = {

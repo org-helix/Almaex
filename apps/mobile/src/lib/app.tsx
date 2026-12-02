@@ -3,9 +3,9 @@
  * and `api()` to call the server. Stored in the system keychain (expo-secure-store).
  */
 import type { Health, User } from '@helix-study/shared';
-import * as SecureStore from 'expo-secure-store';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { dictionaries, systemLang, type Lang } from './i18n';
+import { storage as store } from './storage';
 import { dark, light, type Palette } from './theme';
 
 export class ApiError extends Error {
@@ -77,12 +77,6 @@ export function useApp(): App {
   return app;
 }
 
-const store = {
-  get: (key: string) => SecureStore.getItemAsync(key).catch(() => null),
-  set: (key: string, value: string | null) =>
-    (value === null ? SecureStore.deleteItemAsync(key) : SecureStore.setItemAsync(key, value)).catch(() => {}),
-};
-
 export function AppProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status>('loading');
   const [server, setServer] = useState<string | null>(null);
@@ -130,8 +124,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       t: dictionaries[lang],
       colors: isDark ? dark : light,
       api: async (path, method, body) => {
+        if (!server) throw new ApiError(0, 'unreachable');
         try {
-          return await request(server!, path, method, body, token);
+          return await request(server, path, method, body, token);
         } catch (e) {
           if (e instanceof ApiError && e.status === 401) await signOutLocal();
           throw e;

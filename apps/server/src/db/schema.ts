@@ -77,6 +77,11 @@ export const notes = pgTable(
     folderId: uuid('folder_id').references(() => folders.id, { onDelete: 'cascade' }),
     title: text('title').notNull().default(''),
     blocks: jsonb('blocks').$type<Block[]>().notNull().default([]),
+    /** The start of the text (notePreview), kept to list notes without reading their blocks. */
+    preview: text('preview').notNull().default(''),
+    pinned: boolean('pinned').notNull().default(false),
+    /** Set when the note is in the trash; it is deleted for good 30 days later. */
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },

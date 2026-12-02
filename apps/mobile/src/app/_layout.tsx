@@ -3,6 +3,7 @@ import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AppProvider, useApp } from '../lib/app';
 import { headerStyle } from '../lib/nav';
 import { fonts } from '../lib/theme';
@@ -24,6 +25,7 @@ function Root() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="note/[id]" options={{ title: '' }} />
         <Stack.Screen name="calendars" options={{ title: t.calendars }} />
+        <Stack.Screen name="trash" options={{ title: t.trash }} />
         <Stack.Screen name="system/[id]" options={{ title: '' }} />
         <Stack.Screen name="system/edit" options={{ title: '', presentation: 'modal' }} />
         <Stack.Screen name="run/[id]" options={{ title: '', gestureEnabled: false }} />
@@ -46,8 +48,10 @@ export default function Layout() {
   }, [ready]);
   if (!ready) return null;
   return (
-    <AppProvider>
-      <Root />
-    </AppProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <AppProvider>
+        <Root />
+      </AppProvider>
+    </GestureHandlerRootView>
   );
 }

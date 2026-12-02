@@ -3,6 +3,7 @@ import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router
 import { CheckSquare, PenLine, Pencil, Play, Star, Timer, Trash } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, View } from 'react-native';
+import { SystemCuboid } from '../../components/systems/CuboidTile';
 import { Button, Card, ErrorText, Eyebrow, IconButton, ListRow, Screen, Txt } from '../../components/ui';
 import { errorText, useApp } from '../../lib/app';
 import { startOfDay, todayKey } from '../../lib/dates';
@@ -82,7 +83,14 @@ export default function SystemScreen() {
           headerRight: () => <IconButton icon={Pencil} label={t.edit} onPress={() => router.push(`/system/edit?id=${system.id}`)} />,
         }}
       />
-      {system.description ? <Txt color={colors.muted}>{system.description}</Txt> : null}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(4) }}>
+        <SystemCuboid template={system.template} size={112} />
+        {system.description ? (
+          <Txt color={colors.muted} style={{ flex: 1 }}>
+            {system.description}
+          </Txt>
+        ) : null}
+      </View>
       <Button label={open ? t.resume : t.launch} icon={Play} busy={busy} onPress={start} />
       <ErrorText>{error}</ErrorText>
 

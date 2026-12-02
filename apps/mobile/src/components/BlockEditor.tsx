@@ -21,12 +21,15 @@ import {
   type InlineStyle,
 } from '@helix-study/shared';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Square, SquareCheck } from 'lucide-react-native';
-import { Alert, Pressable, Text, TextInput, View, type TextStyle } from 'react-native';
+import { Alert, Platform, Pressable, Text, TextInput, View, type TextStyle } from 'react-native';
 import { useApp } from '../lib/app';
 import { fonts, radius, space, type } from '../lib/theme';
 import { DrawingCanvas, DrawingPreview } from './Drawing';
+import { AnimatedCheck } from './motion';
 import { Txt } from './ui';
+
+// A text field's children are styled on Android and iOS; the web's <textarea> only takes a value.
+const plainValue = Platform.OS === 'web';
 
 const sizes: Partial<Record<BlockType, TextStyle>> = {
   h1: { fontFamily: fonts.display, fontSize: 26, lineHeight: 32, letterSpacing: -0.5 },
@@ -142,16 +145,9 @@ export function BlockEditor({ blocks, onChange }: { blocks: Block[]; onChange: (
                 </Txt>
               )}
               {block.type === 'todo' && (
-                <Pressable
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: !!block.checked }}
-                  accessibilityLabel={block.text}
-                  hitSlop={8}
-                  onPress={() => onChange(toggleChecked(blocks, i))}
-                  style={{ paddingTop: 2 }}
-                >
-                  {done ? <SquareCheck size={20} color={colors.accent} /> : <Square size={20} color={colors.muted} />}
-                </Pressable>
+                <View style={{ marginTop: -2 }}>
+                  <AnimatedCheck shape="square" size={20} checked={!!block.checked} label={block.text} onToggle={() => onChange(toggleChecked(blocks, i))} />
+                </View>
               )}
               <TextInput
                 ref={(input) => {
@@ -168,6 +164,7 @@ export function BlockEditor({ blocks, onChange }: { blocks: Block[]; onChange: (
                 onBlur={() => setFocused((f) => (f === i ? null : f))}
                 onSelectionChange={(e) => (selection.current = e.nativeEvent.selection)}
                 onChangeText={(text) => apply(editText(blocks, i, text), i)}
+                value={plainValue ? block.text : undefined}
                 onKeyPress={(e) => {
                   const { start, end } = selection.current;
                   if (e.nativeEvent.key === 'Backspace' && start === 0 && end === 0) apply(backspaceAtStart(blocks, i), i);
@@ -181,7 +178,7 @@ export function BlockEditor({ blocks, onChange }: { blocks: Block[]; onChange: (
                   block.type === 'quote' && { fontStyle: 'italic' },
                 ]}
               >
-                {block.type === 'code' ? (
+                {plainValue ? null : block.type === 'code' ? (
                   block.text
                 ) : (
                   // Styled children instead of `value`: formatting shows while typing.

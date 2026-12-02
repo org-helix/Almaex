@@ -34,6 +34,16 @@ export interface Palette {
   onAccent: string;
   accentSoft: string;
   link: string;
+  /** Toasts: the opposite of the canvas, with its own accent. */
+  inverse: string;
+  onInverse: string;
+  inverseAccent: string;
+  /** The blocks of the Systems tab: their three faces, the light on their edges, their shadow. */
+  cubeTop: string;
+  cubeLeft: string;
+  cubeRight: string;
+  cubeEdge: string;
+  shadow: string;
   danger: string;
   success: string;
   /** Strokes of drawings, by name, so a drawing reads in both variants. */
@@ -71,6 +81,14 @@ export const dark: Palette = {
   onAccent: PAPER,
   accentSoft: 'rgba(178,78,48,0.22)',
   link: BLUSH,
+  inverse: AMBER,
+  onInverse: INK,
+  inverseAccent: RED,
+  cubeTop: '#3C332B',
+  cubeLeft: '#302821',
+  cubeRight: '#28201A',
+  cubeEdge: amber(0.14),
+  shadow: '#000000',
   danger: '#FF8A8A',
   success: '#4ADE80',
   ink: { text: AMBER, accent: '#E0805F', blush: BLUSH, green: '#4ADE80', blue: '#7FB2E5' },
@@ -94,6 +112,14 @@ export const light: Palette = {
   onAccent: PAPER,
   accentSoft: 'rgba(178,78,48,0.12)',
   link: RED,
+  inverse: INK,
+  onInverse: AMBER,
+  inverseAccent: BLUSH,
+  cubeTop: PAPER,
+  cubeLeft: '#F1E9DB',
+  cubeRight: '#E4D9C7',
+  cubeEdge: PAPER,
+  shadow: INK,
   danger: RUST,
   success: '#3E6B48',
   ink: { text: INK, accent: RED, blush: '#B07A6A', green: '#3E6B48', blue: '#2F5D8C' },

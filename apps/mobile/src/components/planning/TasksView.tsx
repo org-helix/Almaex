@@ -1,7 +1,9 @@
 import { taskSection, type Goal, type Task } from '@helix-study/shared';
-import { Circle, CircleCheck, ListTodo } from 'lucide-react-native';
+import { ListTodo } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
+import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
+import { AnimatedCheck } from '../motion';
 import { errorText, useApp } from '../../lib/app';
 import { dueLabel, todayKey } from '../../lib/dates';
 import { radius, space } from '../../lib/theme';
@@ -29,16 +31,7 @@ export function TaskRow({ task, goal, onToggle, onOpen }: { task: Task; goal?: G
         backgroundColor: pressed && onOpen ? colors.fillHover : colors.fill,
       })}
     >
-      <Pressable
-        accessibilityRole="checkbox"
-        accessibilityState={{ checked: task.done }}
-        accessibilityLabel={task.title}
-        onPress={onToggle}
-        hitSlop={8}
-        style={{ padding: space(1) }}
-      >
-        {task.done ? <CircleCheck size={22} color={colors.accent} /> : <Circle size={22} color={colors.muted} />}
-      </Pressable>
+      <AnimatedCheck checked={task.done} onToggle={onToggle} label={task.title} />
       <View style={{ flex: 1, paddingVertical: space(2) }}>
         <Txt color={task.done ? colors.muted : colors.text} style={task.done && { textDecorationLine: 'line-through' }}>
           {task.title}
@@ -80,14 +73,16 @@ export function TasksView({ tasks, goals, reload }: { tasks: Task[]; goals: Goal
   const today = todayKey();
   const goalOf = (task: Task) => goals.find((g) => g.id === task.goalId);
   const done = tasks.filter((task) => task.done);
+  // A ticked task fades out of its section and into Done.
   const row = (task: Task) => (
-    <TaskRow
-      key={task.id}
-      task={task}
-      goal={goalOf(task)}
-      onOpen={() => setOpen(task)}
-      onToggle={() => act(() => api(`/api/tasks/${task.id}`, 'PATCH', { done: !task.done }))}
-    />
+    <Animated.View key={task.id} entering={FadeIn.duration(200)} exiting={FadeOut.duration(150)} layout={LinearTransition.duration(200)}>
+      <TaskRow
+        task={task}
+        goal={goalOf(task)}
+        onOpen={() => setOpen(task)}
+        onToggle={() => act(() => api(`/api/tasks/${task.id}`, 'PATCH', { done: !task.done }))}
+      />
+    </Animated.View>
   );
 
   return (

@@ -5,6 +5,7 @@ import { Alert, View } from 'react-native';
 import { errorText, useApp } from '../../lib/app';
 import { fromKey } from '../../lib/dates';
 import { space } from '../../lib/theme';
+import { Burst } from '../motion';
 import { PickerField } from '../PickerField';
 import { Button, Chip, ErrorText, Eyebrow, Field, Row, Sheet } from '../ui';
 import { TaskRow } from './TasksView';
@@ -42,6 +43,7 @@ function Form({ goal, tasks, onChanged, onSaved }: { goal: Goal | null; tasks: T
   const [newTask, setNewTask] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [cheer, setCheer] = useState(0);
 
   const run = async (work: () => Promise<unknown>, close = true) => {
     setBusy(true);
@@ -110,8 +112,20 @@ function Form({ goal, tasks, onChanged, onSaved }: { goal: Goal | null; tasks: T
             icon={goal.done ? RotateCcw : Trophy}
             kind="secondary"
             disabled={busy}
-            onPress={() => run(() => api(`/api/goals/${goal.id}`, 'PATCH', { done: !goal.done }))}
+            onPress={() =>
+              run(async () => {
+                await api(`/api/goals/${goal.id}`, 'PATCH', { done: !goal.done });
+                // Reaching a goal is worth a moment before the sheet closes.
+                if (!goal.done) {
+                  setCheer((n) => n + 1);
+                  await new Promise((r) => setTimeout(r, 650));
+                }
+              })
+            }
           />
+          <View pointerEvents="none" style={{ height: 0, alignItems: 'center', justifyContent: 'center', marginTop: -space(20) }}>
+            <Burst fire={cheer} />
+          </View>
           <Button
             label={t.delete}
             icon={Trash}

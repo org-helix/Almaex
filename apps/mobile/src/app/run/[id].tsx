@@ -3,6 +3,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Check, ChevronLeft, ChevronRight, Pause, Play, RotateCcw } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, Vibration, View } from 'react-native';
+import { Burst, tapFeedback } from '../../components/motion';
 import { Button, Card, ErrorText, Eyebrow, Field, Progress, Screen, Txt } from '../../components/ui';
 import { errorText, useApp } from '../../lib/app';
 import { radius, space, type } from '../../lib/theme';
@@ -184,7 +185,10 @@ function StepInput({ step, value, onChange }: { step: Step; value: Answer; onCha
         label={t.stepDone}
         icon={Check}
         kind={value.done ? 'primary' : 'secondary'}
-        onPress={() => onChange({ done: !value.done })}
+        onPress={() => {
+          if (!value.done) tapFeedback();
+          onChange({ done: !value.done });
+        }}
       />
     );
   }
@@ -200,6 +204,7 @@ function StepTimer({ minutes, seconds, onChange }: { minutes: number; seconds: n
   const elapsed = Math.min(total, seconds + (since === null ? 0 : Math.floor((now - since) / 1000)));
   const left = total - elapsed;
   const buzzed = useRef(seconds >= total);
+  const [cheer, setCheer] = useState(0);
 
   useEffect(() => {
     if (since === null) return;
@@ -211,6 +216,7 @@ function StepTimer({ minutes, seconds, onChange }: { minutes: number; seconds: n
     if (left > 0 || buzzed.current || since === null) return;
     buzzed.current = true;
     Vibration.vibrate([0, 400, 200, 400]);
+    setCheer((n) => n + 1);
     onChange(total);
   }, [left, since, total, onChange]);
 
@@ -240,6 +246,7 @@ function StepTimer({ minutes, seconds, onChange }: { minutes: number; seconds: n
 
   return (
     <Card style={{ alignItems: 'center', gap: space(4), paddingVertical: space(8) }}>
+      <Burst fire={cheer} />
       <Txt
         accessibilityRole="timer"
         accessibilityLiveRegion="polite"
@@ -277,9 +284,12 @@ function Summary({ system, run }: { system: SystemDetail; run: Run }) {
   return (
     <Screen edges={['bottom']}>
       <Stack.Screen options={{ title: system.title }} />
-      <Txt variant="display" accessibilityRole="header">
-        {t.runDone}
-      </Txt>
+      <View style={{ alignItems: 'center', paddingVertical: space(6) }}>
+        <Burst fire={1} />
+        <Txt variant="display" accessibilityRole="header" style={{ textAlign: 'center' }}>
+          {t.runDone}
+        </Txt>
+      </View>
       <View style={{ flexDirection: 'row', gap: space(2) }}>
         <Card style={{ flex: 1 }}>
           <Txt variant="title">{minutes} min</Txt>

@@ -1,8 +1,9 @@
 import { folderPatchSchema, type Folder, type FolderContent } from '@helix-study/shared';
-import { and, asc, desc, eq, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import { db, schema } from '../../../../db';
 import { authed, body, HttpError, uuidParam } from '../../../../lib/http';
 import { ownFolder } from '../../../../lib/owner';
+import { summaryColumns, toSummary } from '../../notes/note';
 
 const { folders, notes } = schema;
 
@@ -17,15 +18,17 @@ export const GET = authed(async (_req, user, { id }): Promise<FolderContent> => 
       .where(and(eq(folders.userId, user.id), folderId ? eq(folders.parentId, folderId) : isNull(folders.parentId)))
       .orderBy(asc(folders.name)),
     db()
-      .select({ id: notes.id, title: notes.title, folderId: notes.folderId, updatedAt: notes.updatedAt })
+      .select(summaryColumns)
       .from(notes)
-      .where(and(eq(notes.userId, user.id), folderId ? eq(notes.folderId, folderId) : isNull(notes.folderId)))
-      .orderBy(desc(notes.updatedAt)),
+      .where(
+        and(eq(notes.userId, user.id), isNull(notes.deletedAt), folderId ? eq(notes.folderId, folderId) : isNull(notes.folderId)),
+      )
+      .orderBy(desc(notes.pinned), desc(notes.updatedAt)),
   ]);
   return {
     folder,
     folders: subfolders,
-    notes: noteList.map((n) => ({ ...n, updatedAt: n.updatedAt.toISOString() })),
+    notes: noteList.map(toSummary),
   };
 });
 
@@ -40,11 +43,28 @@ export const PATCH = authed(async (req, user, { id }): Promise<Folder> => {
   return row;
 });
 
-/** Deletes the folder with everything in it (the foreign keys cascade). */
+/**
+ * Deletes the folder and its subfolders. Their notes go to the trash first, at the top level,
+ * so deleting a folder never loses a note for good.
+ */
 export const DELETE = authed(async (_req, user, { id }) => {
-  const deleted = await db()
-    .delete(folders)
-    .where(and(eq(folders.id, uuidParam(id)), eq(folders.userId, user.id)))
-    .returning({ id: folders.id });
-  if (!deleted.length) throw new HttpError(404, 'Folder not found');
+  const folderId = uuidParam(id);
+  await ownFolder(user.id, folderId);
+  const trashed = await db().transaction(async (tx) => {
+    const moved = await tx.execute<{ id: string }>(sql`
+      with recursive tree(id) as (
+        select ${folderId}::uuid
+        union all
+        select f.id from ${folders} f join tree on f.parent_id = tree.id
+      )
+      update ${notes}
+      set folder_id = null, deleted_at = coalesce(deleted_at, now())
+      where user_id = ${user.id} and folder_id in (select id from tree)
+      returning id`);
+    await tx.delete(folders).where(and(eq(folders.id, folderId), eq(folders.userId, user.id)));
+    return moved;
+  });
+  // postgres-js returns the rows as an array, PGlite (dev, tests) as { rows }.
+  const rows = Array.isArray(trashed) ? trashed : (trashed as unknown as { rows: unknown[] }).rows;
+  return { trashed: rows.length };
 });

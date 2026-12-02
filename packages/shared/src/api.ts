@@ -52,6 +52,7 @@ export const noteCreateSchema = z.object({
 });
 export const notePatchSchema = z.object({
   folderId: id.nullable().optional(),
+  pinned: z.boolean().optional(),
   title: z.string().max(200).optional(),
   blocks: blocks.optional(),
 });
@@ -88,7 +89,23 @@ export interface NoteSummary {
   title: string;
   folderId: string | null;
   updatedAt: string;
+  pinned: boolean;
+  /** The start of the text, for cards. */
+  preview: string;
+  /** In the Recent list, which folder the note is in. */
+  folderName?: string | null;
 }
+
+/** A note in the trash, kept 30 days. */
+export interface TrashedNote {
+  id: string;
+  title: string;
+  preview: string;
+  deletedAt: string;
+}
+
+/** How long the trash keeps a note. */
+export const TRASH_DAYS = 30;
 
 export interface Note extends NoteSummary {
   blocks: Block[];

@@ -15,6 +15,13 @@
       "when": 1796179518326,
       "tag": "0001_planning_systems",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796182425571,
+      "tag": "0002_notes_trash",
+      "breakpoints": true
     }
   ]
 }

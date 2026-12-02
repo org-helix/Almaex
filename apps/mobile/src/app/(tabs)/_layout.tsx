@@ -1,8 +1,10 @@
-import { router, Tabs } from 'expo-router';
+import { Redirect, router, Tabs } from 'expo-router';
 import { CalendarDays, CalendarSync, FileText, Repeat, Settings, type LucideIcon } from 'lucide-react-native';
+import { SideBar } from '../../components/nav/SideBar';
 import { IconButton } from '../../components/ui';
 import type { ColorValue } from 'react-native';
 import { useApp } from '../../lib/app';
+import { useWide } from '../../lib/layout';
 import { headerStyle } from '../../lib/nav';
 import { fonts } from '../../lib/theme';
 
@@ -12,15 +14,20 @@ const icon = (Icon: LucideIcon) =>
   };
 
 export default function TabsLayout() {
-  const { colors, t } = useApp();
+  const { colors, t, status } = useApp();
+  const wide = useWide();
+  // Opened by a link or a reload: the start screen loads the session (or asks to sign in) first.
+  if (status !== 'ready') return <Redirect href="/" />;
   return (
     <Tabs
+      tabBar={wide ? (props) => <SideBar {...props} /> : undefined}
       screenOptions={{
         ...headerStyle(colors, t.back),
         tabBarStyle: { backgroundColor: colors.panel, borderTopWidth: 0 },
-        tabBarLabelStyle: { fontFamily: fonts.medium, fontSize: 12 },
+        tabBarLabelStyle: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 16 },
         tabBarActiveTintColor: colors.accent,
         tabBarInactiveTintColor: colors.muted,
+        tabBarPosition: wide ? 'left' : 'bottom',
         sceneStyle: { backgroundColor: colors.canvas },
       }}
     >

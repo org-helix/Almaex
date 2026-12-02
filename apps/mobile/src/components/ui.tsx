@@ -3,7 +3,7 @@
  * Geist text, translucent fills instead of borders, one red accent for actions.
  */
 import type { LucideIcon } from 'lucide-react-native';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -20,9 +20,10 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../lib/app';
-import { radius, space, type } from '../lib/theme';
+import { motion, radius, space, type } from '../lib/theme';
 
 type Variant = keyof typeof type;
 
@@ -64,10 +65,13 @@ export function Screen({
   children,
   edges = ['top', 'bottom'],
   padded = true,
+  wide = false,
 }: {
   children: ReactNode;
   edges?: ('top' | 'bottom')[];
   padded?: boolean;
+  /** Use the whole width of a tablet (galleries), instead of a reading column. */
+  wide?: boolean;
 }) {
   const { colors } = useApp();
   return (
@@ -75,7 +79,7 @@ export function Screen({
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
           contentContainerStyle={[
-            { gap: space(4), flexGrow: 1, width: '100%', maxWidth: 720, alignSelf: 'center' },
+            { gap: space(4), flexGrow: 1, width: '100%', maxWidth: wide ? 1440 : 720, alignSelf: 'center' },
             padded && { padding: space(5) },
           ]}
           keyboardShouldPersistTaps="handled"
@@ -243,6 +247,7 @@ export function Chip({ label, selected, onPress, icon: Icon }: { label: string; 
     <Pressable
       accessibilityRole="checkbox"
       accessibilityState={{ checked: selected }}
+      accessibilityLabel={label}
       onPress={onPress}
       style={({ pressed }) => ({
         minHeight: 40,
@@ -262,7 +267,7 @@ export function Chip({ label, selected, onPress, icon: Icon }: { label: string; 
   );
 }
 
-/** Two to four options, one selected (views of a screen). */
+/** Two to four options, one selected (views of a screen). The selection slides between them. */
 export function Segmented<T extends string>({
   options,
   value,
@@ -273,8 +278,22 @@ export function Segmented<T extends string>({
   onChange: (value: T) => void;
 }) {
   const { colors } = useApp();
+  const [width, setWidth] = useState(0);
+  const cell = width / options.length;
+  const index = Math.max(0, options.findIndex((o) => o.value === value));
+  const pill = useAnimatedStyle(() => ({ transform: [{ translateX: withTiming(index * cell, { duration: motion.panel }) }] }));
   return (
-    <View accessibilityRole="tablist" style={{ flexDirection: 'row', backgroundColor: colors.fill, borderRadius: radius.md, padding: space(1) }}>
+    <View
+      accessibilityRole="tablist"
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width - space(2))}
+      style={{ flexDirection: 'row', backgroundColor: colors.fill, borderRadius: radius.md, padding: space(1) }}
+    >
+      {width > 0 && (
+        <Animated.View
+          pointerEvents="none"
+          style={[{ position: 'absolute', top: space(1), bottom: space(1), left: space(1), width: cell, borderRadius: radius.sm, backgroundColor: colors.panel }, pill]}
+        />
+      )}
       {options.map((o) => {
         const on = o.value === value;
         return (
@@ -283,14 +302,7 @@ export function Segmented<T extends string>({
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
             onPress={() => onChange(o.value)}
-            style={{
-              flex: 1,
-              minHeight: 36,
-              borderRadius: radius.sm,
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: on ? colors.panel : 'transparent',
-            }}
+            style={{ flex: 1, minHeight: 36, alignItems: 'center', justifyContent: 'center' }}
           >
             <Txt variant="label" color={on ? colors.text : colors.muted}>
               {o.label}
@@ -298,6 +310,31 @@ export function Segmented<T extends string>({
           </Pressable>
         );
       })}
+    </View>
+  );
+}
+
+/** Children in rows of `columns` equal cells (the last row is padded so cells keep their width). */
+export function Grid({ columns, gap = space(3), children }: { columns: number; gap?: number; children: ReactNode[] }) {
+  const rows: ReactNode[][] = [];
+  children.forEach((child, i) => {
+    if (i % columns === 0) rows.push([]);
+    rows[rows.length - 1]!.push(child);
+  });
+  return (
+    <View style={{ gap }}>
+      {rows.map((row, r) => (
+        <View key={r} style={{ flexDirection: 'row', gap }}>
+          {row.map((cell, c) => (
+            <View key={c} style={{ flex: 1 }}>
+              {cell}
+            </View>
+          ))}
+          {Array.from({ length: columns - row.length }, (_, k) => (
+            <View key={`pad${k}`} style={{ flex: 1 }} />
+          ))}
+        </View>
+      ))}
     </View>
   );
 }
@@ -371,13 +408,18 @@ export function ListRow({
 export function Progress({ value }: { value: number }) {
   const { colors } = useApp();
   const pct = Math.round(Math.min(1, Math.max(0, value)) * 100);
+  const width = useSharedValue(pct);
+  useEffect(() => {
+    width.value = withTiming(pct, { duration: motion.panel });
+  }, [pct, width]);
+  const bar = useAnimatedStyle(() => ({ width: `${width.value}%` }));
   return (
     <View
       accessibilityRole="progressbar"
       accessibilityValue={{ min: 0, max: 100, now: pct }}
       style={{ height: 6, borderRadius: 3, backgroundColor: colors.fill, overflow: 'hidden' }}
     >
-      <View style={{ width: `${pct}%`, height: '100%', backgroundColor: colors.accent }} />
+      <Animated.View style={[{ height: '100%', backgroundColor: colors.accent }, bar]} />
     </View>
   );
 }
