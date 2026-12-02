@@ -1,0 +1,202 @@
+/**
+ * Notion-like editor: one text field per block. Every rule (Markdown shortcuts, Enter,
+ * Backspace, the `/` menu, paste) is a pure function from @helix-study/shared; this file
+ * only draws the blocks and moves the focus.
+ */
+import Feather from '@expo/vector-icons/Feather';
+import {
+  backspaceAtStart,
+  editText,
+  inlineSpans,
+  newBlock,
+  removeBlock,
+  setType,
+  slashMatches,
+  slashQuery,
+  toggleChecked,
+  type Block,
+  type BlockType,
+  type Edit,
+  type InlineStyle,
+} from '@helix-study/shared';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { Platform, Pressable, Text, TextInput, View, type TextStyle } from 'react-native';
+import { useApp } from '../lib/app';
+import { radius, space } from '../lib/theme';
+
+const mono = Platform.select({ ios: 'Menlo', default: 'monospace' });
+
+const sizes: Partial<Record<BlockType, TextStyle>> = {
+  h1: { fontSize: 26, lineHeight: 34, fontWeight: '700' },
+  h2: { fontSize: 21, lineHeight: 28, fontWeight: '700' },
+  h3: { fontSize: 18, lineHeight: 26, fontWeight: '600' },
+  code: { fontSize: 14, lineHeight: 20, fontFamily: mono },
+};
+
+export function BlockEditor({ blocks, onChange }: { blocks: Block[]; onChange: (blocks: Block[]) => void }) {
+  const { colors, t } = useApp();
+  const inputs = useRef(new Map<string, ComponentRef<typeof TextInput>>());
+  const selection = useRef({ start: 0, end: 0 });
+  const pending = useRef<{ id: string; cursor?: number } | null>(null);
+  const [focused, setFocused] = useState<number | null>(null);
+
+  const apply = (edit: Edit, from: number) => {
+    if (edit.blocks === blocks) return;
+    if (edit.focus !== from || edit.cursor !== undefined) {
+      pending.current = { id: edit.blocks[edit.focus]!.id, cursor: edit.cursor };
+    }
+    onChange(edit.blocks);
+  };
+
+  // After an edit that moves the focus (Enter, merge, new type), focus the right field.
+  useEffect(() => {
+    const target = pending.current;
+    if (!target) return;
+    pending.current = null;
+    const input = inputs.current.get(target.id);
+    if (!input) return;
+    input.focus();
+    if (target.cursor !== undefined) {
+      const cursor = target.cursor;
+      selection.current = { start: cursor, end: cursor };
+      requestAnimationFrame(() => input.setSelection(cursor, cursor));
+    }
+  }, [blocks]);
+
+  const spanStyle: Record<InlineStyle, TextStyle> = {
+    bold: { fontWeight: '700' },
+    italic: { fontStyle: 'italic' },
+    code: { fontFamily: mono, backgroundColor: colors.tile },
+    strike: { textDecorationLine: 'line-through' },
+    mark: { color: colors.muted },
+  };
+
+  const appendBlock = () => {
+    const last = blocks[blocks.length - 1];
+    if (last && last.type === 'paragraph' && !last.text) return inputs.current.get(last.id)?.focus();
+    const block = newBlock();
+    pending.current = { id: block.id };
+    onChange([...blocks, block]);
+  };
+
+  const numbers: number[] = [];
+  blocks.forEach((block, i) => numbers.push(block.type === 'numbered' && blocks[i - 1]?.type === 'numbered' ? numbers[i - 1]! + 1 : 1));
+
+  return (
+    <View>
+      {blocks.map((block, i) => {
+        const number = numbers[i];
+
+        if (block.type === 'divider') {
+          return (
+            <Pressable
+              key={block.id}
+              accessibilityLabel={t.blockNames.divider}
+              accessibilityHint={t.delete}
+              onLongPress={() => onChange(removeBlock(blocks, i))}
+              style={{ paddingVertical: space(3) }}
+            >
+              <View style={{ height: 1, backgroundColor: colors.muted, opacity: 0.4 }} />
+            </Pressable>
+          );
+        }
+
+        const query = focused === i ? slashQuery(block.text) : null;
+        const matches = query === null ? [] : slashMatches(query);
+        const done = block.type === 'todo' && block.checked;
+
+        return (
+          <View key={block.id}>
+            <View
+              style={[
+                { flexDirection: 'row', alignItems: 'flex-start', gap: space(2), paddingVertical: space(0.5) },
+                block.type === 'quote' && { borderLeftWidth: 3, borderLeftColor: colors.accent, paddingLeft: space(3) },
+                block.type === 'code' && { backgroundColor: colors.tile, borderRadius: radius.sm, padding: space(3) },
+                (block.type === 'h1' || block.type === 'h2') && { marginTop: space(3) },
+              ]}
+            >
+              {block.type === 'bullet' && <Text style={{ color: colors.accent, fontSize: 16, lineHeight: 24 }}>•</Text>}
+              {block.type === 'numbered' && (
+                <Text style={{ color: colors.accent, fontSize: 16, lineHeight: 24, minWidth: 18 }}>{number}.</Text>
+              )}
+              {block.type === 'todo' && (
+                <Pressable
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: !!block.checked }}
+                  accessibilityLabel={block.text}
+                  hitSlop={8}
+                  onPress={() => onChange(toggleChecked(blocks, i))}
+                  style={{ paddingTop: 2 }}
+                >
+                  <Feather name={done ? 'check-square' : 'square'} size={20} color={done ? colors.accent : colors.muted} />
+                </Pressable>
+              )}
+              <TextInput
+                ref={(input) => {
+                  if (input) inputs.current.set(block.id, input);
+                  else inputs.current.delete(block.id);
+                }}
+                multiline
+                scrollEnabled={false}
+                autoCapitalize={block.type === 'code' ? 'none' : 'sentences'}
+                autoCorrect={block.type !== 'code'}
+                placeholder={focused === i && !block.text ? t.writeHere : blocks.length === 1 && !block.text ? t.writeHere : undefined}
+                placeholderTextColor={colors.muted}
+                onFocus={() => setFocused(i)}
+                onBlur={() => setFocused((f) => (f === i ? null : f))}
+                onSelectionChange={(e) => (selection.current = e.nativeEvent.selection)}
+                onChangeText={(text) => apply(editText(blocks, i, text), i)}
+                onKeyPress={(e) => {
+                  const { start, end } = selection.current;
+                  if (e.nativeEvent.key === 'Backspace' && start === 0 && end === 0) apply(backspaceAtStart(blocks, i), i);
+                }}
+                style={[
+                  { flex: 1, padding: 0, color: done ? colors.muted : colors.body, fontSize: 16, lineHeight: 24 },
+                  sizes[block.type],
+                  block.type.startsWith('h') && { color: colors.text },
+                  done && { textDecorationLine: 'line-through' },
+                  block.type === 'quote' && { fontStyle: 'italic' },
+                ]}
+              >
+                {block.type === 'code' ? (
+                  block.text
+                ) : (
+                  // Styled children instead of `value`: formatting shows while typing.
+                  <Text>
+                    {inlineSpans(block.text).map((span, k) => (
+                      <Text key={k} style={span.style && spanStyle[span.style]}>
+                        {span.text}
+                      </Text>
+                    ))}
+                  </Text>
+                )}
+              </TextInput>
+            </View>
+
+            {matches.length > 0 && (
+              <View style={{ backgroundColor: colors.panel, borderRadius: radius.md, marginVertical: space(1), overflow: 'hidden' }}>
+                {matches.map((type) => (
+                  <Pressable
+                    key={type}
+                    accessibilityRole="menuitem"
+                    onPress={() => apply(setType(blocks, i, type), i)}
+                    style={({ pressed }) => ({
+                      paddingHorizontal: space(3),
+                      minHeight: 44,
+                      justifyContent: 'center',
+                      backgroundColor: pressed ? colors.tile : 'transparent',
+                    })}
+                  >
+                    <Text style={{ color: colors.text, fontSize: 15 }}>{t.blockNames[type]}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
+          </View>
+        );
+      })}
+      {/* Tapping below the last block writes a new one, as in Notion. */}
+      <Pressable accessible={false} onPress={appendBlock} style={{ minHeight: 160 }} />
+    </View>
+  );
+}

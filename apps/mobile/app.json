@@ -1,0 +1,34 @@
+{
+  "expo": {
+    "name": "Helix Study",
+    "slug": "helix-study",
+    "scheme": "helixstudy",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#1E1914",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "dev.openhelix.study"
+    },
+    "android": {
+      "package": "dev.openhelix.study",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#1E1914",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store"
+    ]
+  }
+}

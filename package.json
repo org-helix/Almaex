@@ -1,0 +1,19 @@
+{
+  "name": "helix-study",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "repository": "github:org-helix/helix-study",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "server": "npm run dev -w @helix-study/server",
+    "mobile": "npm run start -w @helix-study/mobile",
+    "test": "vitest run",
+    "check": "tsc --noEmit -p packages/shared && tsc --noEmit -p apps/server && tsc --noEmit -p apps/mobile"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.2"
+  }
+}

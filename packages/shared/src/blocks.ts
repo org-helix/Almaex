@@ -1,0 +1,277 @@
+/**
+ * Notes are a list of blocks, one per line of Markdown. Inline formatting (**bold**,
+ * *italic*, `code`, ~~strike~~) stays as Markdown inside the text, so a note converts to
+ * and from Markdown without loss. Every editing rule lives here, as pure functions, so
+ * the mobile editor and a future desktop client behave the same and are tested once.
+ */
+
+export const blockTypes = [
+  'paragraph',
+  'h1',
+  'h2',
+  'h3',
+  'bullet',
+  'numbered',
+  'todo',
+  'quote',
+  'code',
+  'divider',
+] as const;
+export type BlockType = (typeof blockTypes)[number];
+
+export interface Block {
+  id: string;
+  type: BlockType;
+  text: string;
+  checked?: boolean;
+}
+
+/** After an edit: the new blocks, the block to focus and where to put the cursor in it. */
+export interface Edit {
+  blocks: Block[];
+  focus: number;
+  cursor?: number;
+}
+
+let counter = 0;
+/** Ids only need to be unique within a note (React keys, focus). */
+export const newId = () => `${Date.now().toString(36)}${(counter++).toString(36)}`;
+
+export const newBlock = (type: BlockType = 'paragraph', text = ''): Block =>
+  type === 'todo' ? { id: newId(), type, text, checked: false } : { id: newId(), type, text };
+
+const lists: BlockType[] = ['bullet', 'numbered', 'todo'];
+
+/** Typed at the start of a paragraph, these turn it into another kind of block. */
+const shortcuts: [RegExp, BlockType][] = [
+  [/^### /, 'h3'],
+  [/^## /, 'h2'],
+  [/^# /, 'h1'],
+  [/^\[[ xX]?\] /, 'todo'],
+  [/^[-*+] /, 'bullet'],
+  [/^\d+[.)] /, 'numbered'],
+  [/^> /, 'quote'],
+  [/^```$/, 'code'],
+  [/^(---|\*\*\*)$/, 'divider'],
+];
+
+export function applyShortcut(block: Block): Block {
+  if (block.type !== 'paragraph') return block;
+  for (const [pattern, type] of shortcuts) {
+    const match = pattern.exec(block.text);
+    if (!match) continue;
+    const text = block.text.slice(match[0].length);
+    if (type === 'todo') return { id: block.id, type, text, checked: /x/i.test(match[0]) };
+    return { id: block.id, type, text };
+  }
+  return block;
+}
+
+/** The block Enter creates after `block`: lists continue, everything else is a paragraph. */
+const continueBlock = (block: Block, text: string): Block =>
+  newBlock(lists.includes(block.type) ? block.type : 'paragraph', text);
+
+/**
+ * The text of block `index` changed to `text`. Handles the Markdown shortcuts, Enter
+ * (a line break splits the block) and pasted Markdown (several lines become blocks).
+ */
+export function editText(blocks: Block[], index: number, text: string): Edit {
+  const block = blocks[index]!;
+  const next = blocks.slice();
+
+  if (block.type === 'code') {
+    // Typing ``` on a new line closes the code block, as in Markdown.
+    if (text.endsWith('\n```')) {
+      next[index] = { ...block, text: text.slice(0, -4) };
+      next.splice(index + 1, 0, newBlock());
+      return { blocks: next, focus: index + 1, cursor: 0 };
+    }
+    next[index] = { ...block, text };
+    return { blocks: next, focus: index };
+  }
+
+  const nl = text.indexOf('\n');
+  if (nl < 0) {
+    const changed = applyShortcut({ ...block, text });
+    next[index] = changed;
+    if (changed.type === 'divider') {
+      next.splice(index + 1, 0, newBlock());
+      return { blocks: next, focus: index + 1, cursor: 0 };
+    }
+    return { blocks: next, focus: index, cursor: changed.type === block.type ? undefined : 0 };
+  }
+
+  const head = text.slice(0, nl);
+  const rest = text.slice(nl + 1);
+  // Enter on an empty list item leaves the list, as in Notion.
+  if (head === '' && rest === '' && lists.includes(block.type)) {
+    next[index] = { id: block.id, type: 'paragraph', text: '' };
+    return { blocks: next, focus: index, cursor: 0 };
+  }
+  next[index] = applyShortcut({ ...block, text: head });
+  const added = rest.includes('\n') ? markdownToBlocks(rest) : [continueBlock(next[index]!, rest)];
+  if (added.length === 0) added.push(continueBlock(next[index]!, ''));
+  next.splice(index + 1, 0, ...added);
+  const last = added.length === 1 && !rest.includes('\n') ? 0 : added[added.length - 1]!.text.length;
+  return { blocks: next, focus: index + added.length, cursor: last };
+}
+
+/** Backspace with the cursor at the very start of block `index`. */
+export function backspaceAtStart(blocks: Block[], index: number): Edit {
+  const block = blocks[index]!;
+  const next = blocks.slice();
+  // A heading, list item or quote first goes back to plain text, as in Notion.
+  if (block.type !== 'paragraph') {
+    next[index] = { id: block.id, type: 'paragraph', text: block.text };
+    return { blocks: next, focus: index, cursor: 0 };
+  }
+  if (index === 0) return { blocks, focus: 0, cursor: 0 };
+  const prev = blocks[index - 1]!;
+  if (prev.type === 'divider') {
+    next.splice(index - 1, 1);
+    return { blocks: next, focus: index - 1, cursor: 0 };
+  }
+  next.splice(index - 1, 2, { ...prev, text: prev.text + block.text });
+  return { blocks: next, focus: index - 1, cursor: prev.text.length };
+}
+
+/** Changes the type of block `index` (from the `/` menu); the typed `/query` is removed. */
+export function setType(blocks: Block[], index: number, type: BlockType): Edit {
+  const next = blocks.slice();
+  next[index] = { ...newBlock(type), id: blocks[index]!.id };
+  if (type === 'divider') {
+    next.splice(index + 1, 0, newBlock());
+    return { blocks: next, focus: index + 1, cursor: 0 };
+  }
+  return { blocks: next, focus: index, cursor: 0 };
+}
+
+export function toggleChecked(blocks: Block[], index: number): Block[] {
+  const next = blocks.slice();
+  const block = next[index]!;
+  next[index] = { ...block, checked: !block.checked };
+  return next;
+}
+
+export function removeBlock(blocks: Block[], index: number): Block[] {
+  const next = blocks.filter((_, i) => i !== index);
+  return next.length ? next : [newBlock()];
+}
+
+// ── The `/` menu ─────────────────────────────────────────────────────────────
+
+/** The query of a block whose whole text is `/something`, or null when no menu is open. */
+export function slashQuery(text: string): string | null {
+  const match = /^\/([^\s/]*)$/.exec(text);
+  return match ? fold(match[1]!) : null;
+}
+
+/** Words that find each block type in the `/` menu, in French and English. */
+export const slashKeywords: Record<BlockType, string[]> = {
+  paragraph: ['texte', 'text', 'paragraphe', 'paragraph'],
+  h1: ['titre1', 'h1', 'heading1', 'titre'],
+  h2: ['titre2', 'h2', 'heading2', 'soustitre'],
+  h3: ['titre3', 'h3', 'heading3'],
+  bullet: ['liste', 'puces', 'bullet', 'list'],
+  numbered: ['numerotee', 'numbered', 'liste', 'list'],
+  todo: ['tache', 'todo', 'case', 'checkbox', 'task'],
+  quote: ['citation', 'quote'],
+  code: ['code'],
+  divider: ['separateur', 'divider', 'ligne', 'line'],
+};
+
+const fold = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase();
+
+export function slashMatches(query: string): BlockType[] {
+  const q = fold(query);
+  return blockTypes.filter((type) => slashKeywords[type].some((k) => k.startsWith(q)));
+}
+
+// ── Inline formatting ────────────────────────────────────────────────────────
+
+export type InlineStyle = 'bold' | 'italic' | 'code' | 'strike' | 'mark';
+export interface Span {
+  text: string;
+  style?: InlineStyle;
+}
+
+const inline = /(\*\*)([^*]+)\*\*|(~~)([^~]+)~~|(`)([^`]+)`|(\*|_)([^*_\s][^*_]*)\7/g;
+const inlineStyle: Record<string, InlineStyle> = { '**': 'bold', '~~': 'strike', '`': 'code', '*': 'italic', _: 'italic' };
+
+/**
+ * Splits text into styled spans for display while editing. The markers stay, as `mark`
+ * spans, so the spans always join back to exactly `text` (what the text field holds).
+ */
+export function inlineSpans(text: string): Span[] {
+  const spans: Span[] = [];
+  let last = 0;
+  for (const m of text.matchAll(inline)) {
+    const marker = m[1] ?? m[3] ?? m[5] ?? m[7]!;
+    const inner = m[2] ?? m[4] ?? m[6] ?? m[8]!;
+    if (m.index > last) spans.push({ text: text.slice(last, m.index) });
+    spans.push({ text: marker, style: 'mark' }, { text: inner, style: inlineStyle[marker] }, { text: marker, style: 'mark' });
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) spans.push({ text: text.slice(last) });
+  return spans;
+}
+
+// ── Markdown ─────────────────────────────────────────────────────────────────
+
+const prefix: Record<BlockType, string> = {
+  paragraph: '',
+  h1: '# ',
+  h2: '## ',
+  h3: '### ',
+  bullet: '- ',
+  numbered: '',
+  todo: '',
+  quote: '> ',
+  code: '',
+  divider: '',
+};
+
+export function blocksToMarkdown(blocks: Block[]): string {
+  let out = '';
+  let number = 0;
+  blocks.forEach((block, i) => {
+    const prev = blocks[i - 1];
+    number = block.type === 'numbered' && prev?.type === 'numbered' ? number + 1 : 1;
+    // List items of one list sit on consecutive lines; everything else is a paragraph.
+    if (i > 0) out += prev?.type === block.type && lists.includes(block.type) ? '\n' : '\n\n';
+    if (block.type === 'code') out += '```\n' + block.text + '\n```';
+    else if (block.type === 'divider') out += '---';
+    else if (block.type === 'numbered') out += `${number}. ${block.text}`;
+    else if (block.type === 'todo') out += `- [${block.checked ? 'x' : ' '}] ${block.text}`;
+    else out += prefix[block.type] + block.text;
+  });
+  return out + '\n';
+}
+
+/** One block per line of Markdown; blank lines are dropped (outside code). */
+export function markdownToBlocks(markdown: string): Block[] {
+  const blocks: Block[] = [];
+  const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (line.trimStart().startsWith('```')) {
+      const code: string[] = [];
+      while (++i < lines.length && !lines[i]!.trimStart().startsWith('```')) code.push(lines[i]!);
+      blocks.push(newBlock('code', code.join('\n')));
+      continue;
+    }
+    if (line.trim() === '') continue;
+    // GitHub task lists: "- [ ] task".
+    const task = /^\s*[-*+] \[([ xX])\] (.*)$/.exec(line);
+    if (task) {
+      blocks.push({ ...newBlock('todo', task[2]!), checked: task[1] !== ' ' });
+      continue;
+    }
+    blocks.push(applyShortcut(newBlock('paragraph', line.trim())));
+  }
+  return blocks;
+}

@@ -1,0 +1,16 @@
+node_modules/
+.DS_Store
+*.tsbuildinfo
+.env*
+!.env.example
+
+# server
+apps/server/.next/
+apps/server/.pglite/
+.vercel
+
+# mobile
+apps/mobile/.expo/
+apps/mobile/dist/
+apps/mobile/ios/
+apps/mobile/android/
