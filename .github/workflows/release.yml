@@ -5,6 +5,8 @@ name: Release
 #   almaex-windows-setup.exe    Windows installer (current user, no admin rights)
 #   almaex-macos.dmg            macOS universal app (Apple Silicon and Intel)
 #   almaex-linux.AppImage       Linux, one executable file (x86-64)
+#   almaex-linux.deb            Linux package for Debian, Ubuntu, Mint…
+#   almaex-linux.rpm            Linux package for Fedora, openSUSE, RHEL…
 # The file names carry no version, so .../releases/latest/download/<file> always points at
 # the newest one. Run by hand to only build the APK (as an artifact).
 # Release notes come from docs/releases/<tag>.md when that file exists, otherwise they are
@@ -87,7 +89,7 @@ jobs:
           - { name: windows, os: windows-latest, file: almaex-windows-setup.exe }
           - { name: macos, os: macos-latest, file: almaex-macos.dmg }
           # Oldest supported Ubuntu: the AppImage then runs on any newer glibc.
-          - { name: linux, os: ubuntu-22.04, file: almaex-linux.AppImage }
+          - { name: linux, os: ubuntu-22.04, file: "almaex-linux.*" }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -105,7 +107,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev
+          sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev rpm
       - run: cargo test --locked
       - name: Windows installer
         if: runner.os == 'Windows'
@@ -124,9 +126,20 @@ jobs:
       - name: Linux AppImage
         if: runner.os == 'Linux'
         run: bash packaging/linux/build-appimage.sh
+      - name: Linux packages (.deb, .rpm)
+        if: runner.os == 'Linux'
+        run: bash packaging/linux/build-packages.sh
+      # Each package must install, its dependencies found, on a current system of its family.
+      - name: Check the packages install
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm -v "$PWD/dist:/dist" ubuntu:24.04 sh -ec \
+            'apt-get update -qq && apt-get install -y -qq /dist/almaex-linux.deb >/dev/null && dpkg -s almaex | head -2'
+          docker run --rm -v "$PWD/dist:/dist" fedora:latest sh -ec \
+            'dnf install -y -q /dist/almaex-linux.rpm && rpm -q almaex'
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.file }}
+          name: ${{ matrix.name }}
           path: apps/desktop/dist/${{ matrix.file }}
           if-no-files-found: error
 

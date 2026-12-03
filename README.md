@@ -31,7 +31,9 @@ A free study suite for Android, iOS, Windows, macOS and Linux: notes, planning a
 | iOS | Not published yet (it needs an Apple developer account). Run it from source with Expo Go, see [Development](#development). |
 | Windows 10 and 11 | [`almaex-windows-setup.exe`](https://github.com/org-helix/Almaex/releases/latest/download/almaex-windows-setup.exe): installs for your account, no administrator rights. |
 | macOS 11 or later | [`almaex-macos.dmg`](https://github.com/org-helix/Almaex/releases/latest/download/almaex-macos.dmg): drag Almaex to Applications. |
-| Linux (x86-64) | [`almaex-linux.AppImage`](https://github.com/org-helix/Almaex/releases/latest/download/almaex-linux.AppImage): `chmod +x`, then run it. |
+| Linux (x86-64) | [`almaex-linux.AppImage`](https://github.com/org-helix/Almaex/releases/latest/download/almaex-linux.AppImage): `chmod +x`, then run it. It updates itself from the app. |
+| Debian, Ubuntu, Mint | [`almaex-linux.deb`](https://github.com/org-helix/Almaex/releases/latest/download/almaex-linux.deb): `sudo apt install ./almaex-linux.deb`. To update, install the new one the same way. |
+| Fedora, openSUSE, RHEL | [`almaex-linux.rpm`](https://github.com/org-helix/Almaex/releases/latest/download/almaex-linux.rpm): `sudo dnf install ./almaex-linux.rpm` (or `zypper install`). To update, install the new one the same way. |
 
 The desktop downloads are not code-signed yet: Windows SmartScreen asks to confirm (**More info → Run anyway**), and macOS the first time (**System Settings → Privacy & Security → Open Anyway**).
 

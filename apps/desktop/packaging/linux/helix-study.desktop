@@ -8,6 +8,6 @@ Comment[fr]=Notes, planning et systèmes d’étude, sur votre propre serveur
 Exec=helix-study
 Icon=helix-study
 Terminal=false
-Categories=Education;Office;
+Categories=Education;
 Keywords=notes;planning;study;revision;calendar;étude;révision;
 StartupWMClass=helix-study
