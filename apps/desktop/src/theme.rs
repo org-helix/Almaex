@@ -233,6 +233,13 @@ pub fn medium() -> FontFamily {
 pub fn semibold() -> FontFamily {
     FontFamily::Name("semibold".into())
 }
+/// The notes' text when the serif option is on.
+pub fn serif() -> FontFamily {
+    FontFamily::Name("serif".into())
+}
+pub fn serif_semibold() -> FontFamily {
+    FontFamily::Name("serif-semibold".into())
+}
 /// Lucide icons, drawn as text (like codix).
 pub fn icons() -> FontFamily {
     FontFamily::Name("icons".into())
@@ -331,6 +338,15 @@ fn install_fonts(ctx: &egui::Context) {
             "geist-mono",
             &include_bytes!("../assets/fonts/GeistMono-Regular.ttf")[..],
         ),
+        // The notes' serif option (Source Serif 4, OFL).
+        (
+            "serif",
+            &include_bytes!("../assets/fonts/SourceSerif4-Regular.ttf")[..],
+        ),
+        (
+            "serif-semibold",
+            &include_bytes!("../assets/fonts/SourceSerif4-SemiBold.ttf")[..],
+        ),
         ("lucide", lucide_icons::LUCIDE_FONT_BYTES),
     ];
     for (name, bytes) in data {
@@ -361,6 +377,10 @@ fn install_fonts(ctx: &egui::Context) {
         .families
         .insert(semibold(), with_fallback("geist-semibold"));
     fonts.families.insert(icons(), with_fallback("lucide"));
+    fonts.families.insert(serif(), with_fallback("serif"));
+    fonts
+        .families
+        .insert(serif_semibold(), with_fallback("serif-semibold"));
     if let Some(mono) = fonts.families.get_mut(&FontFamily::Monospace) {
         mono.insert(0, "geist-mono".into());
     }

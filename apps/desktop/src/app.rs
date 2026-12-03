@@ -28,6 +28,8 @@ pub struct Settings {
     pub tint: theme::Tint,
     /// Ask GitHub for a newer release at launch.
     pub check_updates: bool,
+    /// Notes set in Source Serif instead of Geist.
+    pub note_serif: bool,
 }
 
 impl Default for Settings {
@@ -42,6 +44,7 @@ impl Default for Settings {
             backdrop_blur: 0.0,
             tint: theme::Tint::Sunset,
             check_updates: true,
+            note_serif: false,
         }
     }
 }
@@ -213,7 +216,6 @@ impl App {
                 let water = ui.painter().add(egui::Shape::Noop);
                 ui.add_space(4.0);
                 let mut active = None;
-                let mut hovered = false;
                 for section in [
                     Section::Notes,
                     Section::Planning,
@@ -225,14 +227,13 @@ impl App {
                         let room = ui.available_height() - 44.0;
                         ui.add_space(room.max(8.0));
                     }
-                    let (rect, hover) = self.nav_item(ui, section);
-                    active = rect.or(active);
-                    hovered |= hover;
-                    // Development: HELIX_HOVER shows the menu as if hovered.
-                    hovered |= std::env::var_os("HELIX_HOVER").is_some();
+                    active = self.nav_item(ui, section).or(active);
                 }
-                // A little liquid rests at the bottom of the menu, and rises while an entry is hovered.
+                // A little liquid rests at the bottom of the menu, and rises while the pointer is
+                // anywhere over it (HELIX_HOVER, in development, shows it so).
                 let panel = ui.min_rect().expand(12.0);
+                let hovered =
+                    ui.rect_contains_pointer(panel) || std::env::var_os("HELIX_HOVER").is_some();
                 let rise = motion::fade(ui.ctx(), egui::Id::unique("nav-water"), hovered, 0.6);
                 let level = 0.05 + 0.13 * rise;
                 let t = if motion::enabled() {
@@ -291,7 +292,7 @@ impl App {
     }
 
     /// One entry of the side menu: its rect when it is the open section, and whether it is hovered.
-    fn nav_item(&mut self, ui: &mut egui::Ui, section: Section) -> (Option<egui::Rect>, bool) {
+    fn nav_item(&mut self, ui: &mut egui::Ui, section: Section) -> Option<egui::Rect> {
         let c = pal();
         let on = self.section == section;
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click());
@@ -323,7 +324,7 @@ impl App {
             self.section = section;
         }
         ui.add_space(4.0);
-        (on.then_some(rect), resp.hovered())
+        on.then_some(rect)
     }
 }
 

@@ -1,5 +1,7 @@
-//! A note, edited as Markdown: headings grow, **bold** and *italic* show as you type, list
-//! markers and Markdown signs are dimmed, `- [ ]` boxes tick with a click or Ctrl+Enter.
+//! A note, edited as Markdown: headings grow, **bold** and _italic_ show as styled text, and
+//! their Markdown signs show only on the line being edited (dimmed there). List markers stay,
+//! dimmed; `- [ ]` boxes tick with a click or Ctrl+Enter. Ctrl+B, I, E, K, Shift+S and 0–3
+//! format the selection or the line (also in the right-click menu).
 //! Drawings split the note into segments: text, a drawing, text…
 //! Saving turns the text back into the blocks the mobile app edits (rules.rs).
 
@@ -57,6 +59,7 @@ pub fn show(
     ui: &mut egui::Ui,
     segments: &mut Vec<Segment>,
     canvas: &mut Option<drawing::Canvas>,
+    serif: bool,
 ) -> bool {
     apply_focus(ui);
     let mut changed = false;
@@ -67,8 +70,18 @@ pub fn show(
     for (i, segment) in segments.iter_mut().enumerate() {
         match segment {
             Segment::Text(text) => {
+                let id = ui.make_persistent_id(egui::IdSalt::new(("segment", i)));
+                let focused = ui.memory(|m| m.has_focus(id));
+                if focused && let Some(action) = shortcut(ui) {
+                    changed |= apply(ui.ctx(), id, text, action);
+                }
+                // The lines under the caret (or the selection) show their Markdown signs.
+                let active = focused
+                    .then(|| selection(ui.ctx(), id))
+                    .flatten()
+                    .map(|(a, b)| (line_of(text, a), line_of(text, b)));
                 let mut layouter = |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap: f32| {
-                    let mut job = format_markdown(buf.as_str());
+                    let mut job = format_markdown(buf.as_str(), active, serif);
                     job.wrap.max_width = wrap;
                     ui.fonts_mut(|f| f.layout_job(job))
                 };
@@ -81,6 +94,19 @@ pub fn show(
                     .layouter(&mut layouter)
                     .show(ui);
                 changed |= output.response.changed();
+                // The caret moved to another line: lay the text out again for it.
+                let now = output
+                    .response
+                    .has_focus()
+                    .then_some(output.cursor_range)
+                    .flatten()
+                    .map(|r| {
+                        let (a, b) = (r.primary.index.0, r.secondary.index.0);
+                        (line_of(text, a.min(b)), line_of(text, a.max(b)))
+                    });
+                if now != active {
+                    ui.ctx().request_repaint();
+                }
                 // A click on a box's brackets, or Ctrl+Enter on its line, ticks it.
                 let cursor = output.cursor_range.map(|r| r.primary.index.0);
                 let ctrl_enter = output.response.has_focus()
@@ -91,7 +117,18 @@ pub fn show(
                 {
                     changed = true;
                 }
+                let mut menu_action = None;
                 output.response.context_menu(|ui| {
+                    for (action, label, keys) in MENU {
+                        if ui
+                            .add(egui::Button::new(label()).shortcut_text(keys))
+                            .clicked()
+                        {
+                            menu_action = Some(action);
+                            ui.close();
+                        }
+                    }
+                    ui.separator();
                     if ui
                         .button(tr("Insérer un dessin ici", "Insert a drawing here"))
                         .clicked()
@@ -100,6 +137,10 @@ pub fn show(
                         ui.close();
                     }
                 });
+                if let Some(action) = menu_action {
+                    changed |= apply(ui.ctx(), id, text, action);
+                    ui.memory_mut(|m| m.request_focus(id));
+                }
             }
             Segment::Drawing(json) => {
                 let d = drawing::parse(json);
@@ -249,11 +290,33 @@ fn toggle_box(text: &mut String, at: usize, make: bool) -> bool {
 
 // ── Live formatting ─────────────────────────────────────────────────────────
 
-/// The text as styled runs: every character stays, so the editor's cursor maps 1:1.
-pub fn format_markdown(text: &str) -> LayoutJob {
+/// The text as styled runs: every character stays, so the editor's cursor maps 1:1. Signs
+/// (`#`, `**`, `_`, `` ` ``, `~~`) outside the `active` lines (first, last) are laid out
+/// invisible and almost without width. `serif` sets the text in Source Serif.
+pub fn format_markdown(text: &str, active: Option<(usize, usize)>, serif: bool) -> LayoutJob {
     let c = pal();
     let mut job = LayoutJob::default();
-    let body = FontId::new(15.0, FontFamily::Proportional);
+    let (family, strong, headline, base) = if serif {
+        (
+            theme::serif(),
+            theme::serif_semibold(),
+            theme::serif_semibold(),
+            16.0,
+        )
+    } else {
+        (
+            FontFamily::Proportional,
+            theme::semibold(),
+            theme::display(),
+            15.0,
+        )
+    };
+    let body = FontId::new(base, family.clone());
+    let hidden = TextFormat {
+        font_id: FontId::new(1.0, family.clone()),
+        color: Color32::TRANSPARENT,
+        ..Default::default()
+    };
     let mono = FontId::new(13.5, FontFamily::Monospace);
     let plain = |font: FontId, color: Color32| TextFormat {
         font_id: font,
@@ -264,6 +327,7 @@ pub fn format_markdown(text: &str) -> LayoutJob {
     let lines: Vec<&str> = text.split('\n').collect();
     for (n, line) in lines.iter().enumerate() {
         let newline = if n + 1 < lines.len() { "\n" } else { "" };
+        let shown = active.is_some_and(|(a, b)| (a..=b).contains(&n));
         let trimmed = line.trim_start();
         if trimmed.starts_with("```") {
             in_code = !in_code;
@@ -286,15 +350,15 @@ pub fn format_markdown(text: &str) -> LayoutJob {
             continue;
         }
         // Block prefix: dimmed, and the size of the line it starts.
-        let (prefix, size, family, color) = if let Some(level) = ["### ", "## ", "# "]
+        let heading = ["### ", "## ", "# "]
             .iter()
-            .position(|p| line.starts_with(p))
-        {
+            .position(|p| line.starts_with(p));
+        let (prefix, size, family, color) = if let Some(level) = heading {
             let size = [18.0, 22.0, 28.0][level];
             (
                 ["### ", "## ", "# "][level].len(),
                 size,
-                theme::display(),
+                headline.clone(),
                 c.text,
             )
         } else if let Some(p) = ["- [ ] ", "- [x] ", "- [X] ", "- ", "* ", "+ ", "> "]
@@ -303,8 +367,8 @@ pub fn format_markdown(text: &str) -> LayoutJob {
         {
             (
                 line.len() - trimmed.len() + p.len(),
-                15.0,
-                FontFamily::Proportional,
+                base,
+                family.clone(),
                 c.body,
             )
         } else {
@@ -317,8 +381,8 @@ pub fn format_markdown(text: &str) -> LayoutJob {
                 } else {
                     0
                 },
-                15.0,
-                FontFamily::Proportional,
+                base,
+                family.clone(),
                 c.body,
             )
         };
@@ -329,7 +393,11 @@ pub fn format_markdown(text: &str) -> LayoutJob {
         } else {
             c.muted
         };
-        job.append(&line[..prefix], 0.0, plain(font.clone(), marker_color));
+        if heading.is_some() && !shown {
+            job.append(&line[..prefix], 0.0, hidden.clone());
+        } else {
+            job.append(&line[..prefix], 0.0, plain(font.clone(), marker_color));
+        }
         let quote = trimmed.starts_with("> ");
         for (span, style) in inline_spans(&line[prefix..]) {
             let mut format = plain(font.clone(), if done { c.muted } else { color });
@@ -341,14 +409,15 @@ pub fn format_markdown(text: &str) -> LayoutJob {
             }
             match style {
                 Inline::Plain => {}
+                Inline::Mark if !shown => format = hidden.clone(),
                 Inline::Mark => format.color = c.muted,
                 Inline::Bold => {
                     format.font_id = FontId::new(
                         size,
-                        if family == theme::display() {
+                        if heading.is_some() {
                             family.clone()
                         } else {
-                            theme::semibold()
+                            strong.clone()
                         },
                     )
                 }
@@ -364,6 +433,171 @@ pub fn format_markdown(text: &str) -> LayoutJob {
         job.append(newline, 0.0, plain(body.clone(), c.body));
     }
     job
+}
+
+// ── Formatting shortcuts ─────────────────────────────────────────────────────
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Action {
+    /// Puts the sign around the selection, or takes it away.
+    Wrap(&'static str),
+    Link,
+    /// Makes the caret's line a heading of this level; 0 (or the same level) a paragraph.
+    Heading(usize),
+}
+
+type Label = fn() -> &'static str;
+
+/// The right-click menu, with each shortcut.
+const MENU: [(Action, Label, &str); 8] = [
+    (Action::Wrap("**"), || tr("Gras", "Bold"), "Ctrl+B"),
+    (Action::Wrap("_"), || tr("Italique", "Italic"), "Ctrl+I"),
+    (
+        Action::Wrap("~~"),
+        || tr("Barré", "Strikethrough"),
+        "Ctrl+Shift+S",
+    ),
+    (Action::Wrap("`"), || tr("Code", "Code"), "Ctrl+E"),
+    (Action::Link, || tr("Lien", "Link"), "Ctrl+K"),
+    (Action::Heading(1), || tr("Titre 1", "Heading 1"), "Ctrl+1"),
+    (Action::Heading(2), || tr("Titre 2", "Heading 2"), "Ctrl+2"),
+    (Action::Heading(0), || tr("Texte", "Text"), "Ctrl+0"),
+];
+
+/// The formatting shortcut pressed this frame, taken out of the input so nothing else acts
+/// on it. Digits by their place on the keyboard, so Ctrl+1 works on AZERTY too.
+fn shortcut(ui: &egui::Ui) -> Option<Action> {
+    use egui::Key;
+    ui.ctx().input_mut(|i| {
+        let mut found = None;
+        i.events.retain(|e| {
+            let egui::Event::Key {
+                key,
+                physical_key,
+                pressed: true,
+                modifiers,
+                ..
+            } = e
+            else {
+                return true;
+            };
+            if found.is_some() || !modifiers.command {
+                return true;
+            }
+            let digit = physical_key.unwrap_or(*key);
+            found = match (key, modifiers.shift) {
+                (Key::B, false) => Some(Action::Wrap("**")),
+                (Key::I, false) => Some(Action::Wrap("_")),
+                (Key::E, false) => Some(Action::Wrap("`")),
+                (Key::S, true) => Some(Action::Wrap("~~")),
+                (Key::K, false) => Some(Action::Link),
+                _ => match digit {
+                    Key::Num0 => Some(Action::Heading(0)),
+                    Key::Num1 => Some(Action::Heading(1)),
+                    Key::Num2 => Some(Action::Heading(2)),
+                    Key::Num3 => Some(Action::Heading(3)),
+                    _ => None,
+                },
+            };
+            found.is_none()
+        });
+        found
+    })
+}
+
+/// The selection of the text edit `id`, in chars (start, end).
+fn selection(ctx: &egui::Context, id: egui::Id) -> Option<(usize, usize)> {
+    let range = egui::text_edit::TextEditState::load(ctx, id)?
+        .cursor
+        .char_range()?;
+    let (a, b) = (range.primary.index.0, range.secondary.index.0);
+    Some((a.min(b), a.max(b)))
+}
+
+/// The line number of char `at`.
+fn line_of(text: &str, at: usize) -> usize {
+    text.chars().take(at).filter(|&c| c == '\n').count()
+}
+
+/// Runs `action` on the text edit `id`'s text and selection; true when the text changed.
+fn apply(ctx: &egui::Context, id: egui::Id, text: &mut String, action: Action) -> bool {
+    let len = text.chars().count();
+    let (a, b) = selection(ctx, id).unwrap_or((len, len));
+    let (new, (from, to)) = match action {
+        Action::Wrap(sign) => wrap(text, a, b, sign),
+        Action::Link => link(text, a, b),
+        Action::Heading(level) => heading(text, a, level),
+    };
+    if new == *text {
+        return false;
+    }
+    *text = new;
+    let mut state = egui::text_edit::TextEditState::load(ctx, id).unwrap_or_default();
+    state
+        .cursor
+        .set_char_range(Some(egui::text::CCursorRange::two(
+            egui::text::CCursor::new(from),
+            egui::text::CCursor::new(to),
+        )));
+    state.store(ctx, id);
+    true
+}
+
+fn join(parts: &[&[char]]) -> String {
+    parts.iter().flat_map(|p| p.iter()).collect()
+}
+
+/// `sign` around chars a..b, or taken away if it is already there; the new selection.
+fn wrap(text: &str, a: usize, b: usize, sign: &str) -> (String, (usize, usize)) {
+    let t: Vec<char> = text.chars().collect();
+    let m: Vec<char> = sign.chars().collect();
+    let n = m.len();
+    // The signs just outside the selection…
+    if a >= n && b + n <= t.len() && t[a - n..a] == m[..] && t[b..b + n] == m[..] {
+        return (join(&[&t[..a - n], &t[a..b], &t[b + n..]]), (a - n, b - n));
+    }
+    // …or selected with it.
+    if b - a >= 2 * n && t[a..a + n] == m[..] && t[b - n..b] == m[..] {
+        return (join(&[&t[..a], &t[a + n..b - n], &t[b..]]), (a, b - 2 * n));
+    }
+    (join(&[&t[..a], &m, &t[a..b], &m, &t[b..]]), (a + n, b + n))
+}
+
+/// `[selection]()`, the caret between the parentheses (or the brackets, with no selection).
+fn link(text: &str, a: usize, b: usize) -> (String, (usize, usize)) {
+    let t: Vec<char> = text.chars().collect();
+    let new = join(&[&t[..a], &['['], &t[a..b], &[']', '(', ')'], &t[b..]]);
+    let at = if a == b { a + 1 } else { b + 3 };
+    (new, (at, at))
+}
+
+/// The line of `at` as a heading of `level` (0, or its own level again: a paragraph).
+fn heading(text: &str, at: usize, level: usize) -> (String, (usize, usize)) {
+    let t: Vec<char> = text.chars().collect();
+    let (start, end) = line_at(text, at);
+    let line: String = t[start..end].iter().collect();
+    let hashes = line.chars().take_while(|&c| c == '#').count();
+    let old = if (1..=3).contains(&hashes) && line[hashes..].starts_with(' ') {
+        hashes
+    } else {
+        0
+    };
+    let body: String = line
+        .chars()
+        .skip(if old > 0 { old + 1 } else { 0 })
+        .collect();
+    let level = if level == old { 0 } else { level };
+    let prefix = if level > 0 {
+        format!("{} ", "#".repeat(level))
+    } else {
+        String::new()
+    };
+    let new_line = format!("{prefix}{body}");
+    let old_prefix = line.chars().count() - body.chars().count();
+    let at = (at - start).saturating_sub(old_prefix) + start + prefix.len();
+    let new =
+        t[..start].iter().collect::<String>() + &new_line + &t[end..].iter().collect::<String>();
+    (new, (at, at))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -457,7 +691,49 @@ mod tests {
     #[test]
     fn formatting_keeps_every_character() {
         let text = "# Titre\n- [ ] **à faire**\n```\ncode\n```\n> cité";
-        assert_eq!(format_markdown(text).text, text);
+        for active in [None, Some((0, 0)), Some((1, 3))] {
+            for serif in [false, true] {
+                assert_eq!(format_markdown(text, active, serif).text, text);
+            }
+        }
+    }
+
+    #[test]
+    fn signs_hide_off_the_caret_line() {
+        let text = "# Titre\n**gras**";
+        let hidden = |job: &LayoutJob, s: &str| {
+            let at = job.text.find(s).unwrap();
+            job.sections
+                .iter()
+                .find(|sec| (sec.byte_range.start.0..sec.byte_range.end.0).contains(&at))
+                .unwrap()
+                .format
+                .color
+                == Color32::TRANSPARENT
+        };
+        let off = format_markdown(text, None, false);
+        assert!(hidden(&off, "# ") && hidden(&off, "**"));
+        let on = format_markdown(text, Some((1, 1)), false);
+        assert!(hidden(&on, "# ") && !hidden(&on, "**"));
+    }
+
+    #[test]
+    fn shortcuts_format_and_unformat() {
+        // Bold around "b", then away again (selection just inside the signs).
+        let (t, sel) = wrap("a b c", 2, 3, "**");
+        assert_eq!((t.as_str(), sel), ("a **b** c", (4, 5)));
+        assert_eq!(wrap(&t, 4, 5, "**"), ("a b c".to_owned(), (2, 3)));
+        // Selected with its signs.
+        assert_eq!(wrap("x _y_", 2, 5, "_"), ("x y".to_owned(), (2, 3)));
+        // Nothing selected: the signs, the caret between them.
+        assert_eq!(wrap("é", 1, 1, "`"), ("é``".to_owned(), (2, 2)));
+        assert_eq!(
+            link("voir ici", 5, 8),
+            ("voir [ici]()".to_owned(), (11, 11))
+        );
+        assert_eq!(heading("a\nb", 2, 2), ("a\n## b".to_owned(), (5, 5)));
+        assert_eq!(heading("a\n## b", 5, 2), ("a\nb".to_owned(), (2, 2)));
+        assert_eq!(heading("# b", 3, 3), ("### b".to_owned(), (5, 5)));
     }
 
     #[test]

@@ -749,7 +749,7 @@ impl Notes {
 
     // ── Column 3: the open note ─────────────────────────────────────────────
 
-    fn editor(&mut self, ui: &mut egui::Ui, _env: &mut Env) {
+    fn editor(&mut self, ui: &mut egui::Ui, env: &mut Env) {
         let ctx = ui.ctx().clone();
         let Some(open) = &mut self.open else {
             crate::brand::backdrop(ui, ui.max_rect());
@@ -778,6 +778,21 @@ impl Notes {
         }
         let now = ctx.input(|i| i.time);
         ui.horizontal(|ui| {
+            // The note's typeface, for every note.
+            let serif = &mut env.settings.note_serif;
+            for (on, label) in [
+                (false, tr("Sans serif", "Sans serif")),
+                (true, tr("Serif", "Serif")),
+            ] {
+                let text = RichText::new(label).size(12.0).family(if on {
+                    theme::serif()
+                } else {
+                    egui::FontFamily::Proportional
+                });
+                if ui.selectable_label(*serif == on, text).clicked() {
+                    *serif = on;
+                }
+            }
             let status = if open.failed {
                 RichText::new(tr("Non enregistré", "Not saved")).color(pal().error)
             } else if open.dirty_since.is_some() || open.saving.busy() {
@@ -789,35 +804,48 @@ impl Notes {
                 ui.label(status.size(12.0))
             });
         });
-        egui::ScrollArea::vertical()
-            .id_salt("editor")
+        ui.add_space(4.0);
+        let serif = env.settings.note_serif;
+        // The page: a panel set off from the canvas, the text at a reading width inside.
+        egui::Frame::new()
+            .fill(pal().panel)
+            .stroke(egui::Stroke::new(1.0, pal().hairline))
+            .corner_radius(16)
+            .inner_margin(Margin::symmetric(32, 24))
             .show(ui, |ui| {
-                // A reading width, never wider than the column.
-                ui.set_max_width(ui.available_width().min(780.0));
-                let title = ui.add(
-                    egui::TextEdit::singleline(&mut open.title)
-                        .font(egui::FontId::new(30.0, theme::display()))
-                        .hint_text(tr("Titre", "Title"))
-                        .frame(egui::Frame::NONE)
-                        .desired_width(f32::INFINITY),
-                );
-                // Enter or ↓ in the title goes on to the text.
-                // (A single line lets go of the focus on Enter.)
-                let enter = title.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                let down = title.has_focus() && ui.input(|i| i.key_pressed(egui::Key::ArrowDown));
-                if (enter || down)
-                    && let Some(i) = open
-                        .segments
-                        .iter()
-                        .position(|s| matches!(s, Segment::Text(_)))
-                {
-                    editor::focus(ui, i, 0);
-                }
-                ui.add_space(8.0);
-                let changed = editor::show(ui, &mut open.segments, &mut open.canvas);
-                if title.changed() || changed {
-                    open.dirty_since = Some(now);
-                }
+                ui.set_min_size(ui.available_size());
+                egui::ScrollArea::vertical()
+                    .id_salt("editor")
+                    .show(ui, |ui| {
+                        // A reading width, never wider than the column.
+                        ui.set_max_width(ui.available_width().min(720.0));
+                        let title = ui.add(
+                            egui::TextEdit::singleline(&mut open.title)
+                                .font(egui::FontId::new(30.0, theme::display()))
+                                .hint_text(tr("Titre", "Title"))
+                                .frame(egui::Frame::NONE)
+                                .desired_width(f32::INFINITY),
+                        );
+                        // Enter or ↓ in the title goes on to the text.
+                        // (A single line lets go of the focus on Enter.)
+                        let enter =
+                            title.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                        let down =
+                            title.has_focus() && ui.input(|i| i.key_pressed(egui::Key::ArrowDown));
+                        if (enter || down)
+                            && let Some(i) = open
+                                .segments
+                                .iter()
+                                .position(|s| matches!(s, Segment::Text(_)))
+                        {
+                            editor::focus(ui, i, 0);
+                        }
+                        ui.add_space(8.0);
+                        let changed = editor::show(ui, &mut open.segments, &mut open.canvas, serif);
+                        if title.changed() || changed {
+                            open.dirty_since = Some(now);
+                        }
+                    });
             });
         if let Some(canvas) = &mut open.canvas
             && let Some(result) = canvas.show(&ctx)
