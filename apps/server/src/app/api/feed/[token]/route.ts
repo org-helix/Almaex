@@ -21,7 +21,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ token: 
     .from(timeblocks)
     .where(and(eq(timeblocks.userId, user.id), gt(timeblocks.end, new Date(Date.now() - HISTORY_DAYS * 864e5))))
     .orderBy(asc(timeblocks.start));
-  return new Response(writeFeed(rows.map(toBlock), `Helix Study · ${user.name}`), {
+  return new Response(writeFeed(rows.map(toBlock), `Almaex · ${user.name}`), {
     headers: { 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'private, max-age=300' },
   });
 }

@@ -103,7 +103,7 @@ export default function SystemScreen() {
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2) }}>
               {stats.map(([label, value]) => (
                 <View key={label} style={{ flexGrow: 1, flexBasis: '45%', padding: space(3), borderRadius: radius.md, backgroundColor: colors.fill }}>
-                  <Txt variant="title">{value}</Txt>
+                  <Txt variant="display">{value}</Txt>
                   <Txt variant="caption">{label}</Txt>
                 </View>
               ))}

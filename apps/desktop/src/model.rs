@@ -77,7 +77,6 @@ pub struct Note {
 #[derive(Clone, Debug, Deserialize)]
 pub struct FolderContent {
     pub folder: Option<Folder>,
-    pub folders: Vec<Folder>,
     pub notes: Vec<NoteSummary>,
 }
 

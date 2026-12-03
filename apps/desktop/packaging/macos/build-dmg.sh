@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds dist/helix-study-macos.dmg: a single helix-study.app that runs natively on Apple Silicon
+# Builds dist/almaex-macos.dmg: a single Almaex.app that runs natively on Apple Silicon
 # and Intel Macs (universal binary). Run on macOS from the repository root.
 #
 # The app is signed ad hoc, not with an Apple Developer ID, and not notarised:
@@ -14,8 +14,8 @@ for target in aarch64-apple-darwin x86_64-apple-darwin; do
 done
 
 stage=dist/macos
-app="$stage/Helix Study.app"
-rm -rf "$stage" dist/helix-study-macos.dmg
+app="$stage/Almaex.app"
+rm -rf "$stage" dist/almaex-macos.dmg
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 
 lipo -create -output "$app/Contents/MacOS/helix-study" \
@@ -32,6 +32,6 @@ lipo -info "$app/Contents/MacOS/helix-study"
 
 # Disk image: the app next to a shortcut to Applications, to drag it across.
 ln -s /Applications "$stage/Applications"
-hdiutil create -volname "Helix Study $version" -srcfolder "$stage" -fs HFS+ -format UDZO -ov \
-  dist/helix-study-macos.dmg
-echo "dist/helix-study-macos.dmg"
+hdiutil create -volname "Almaex $version" -srcfolder "$stage" -fs HFS+ -format UDZO -ov \
+  dist/almaex-macos.dmg
+echo "dist/almaex-macos.dmg"

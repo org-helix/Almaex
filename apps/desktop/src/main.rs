@@ -1,11 +1,14 @@
-//! Helix Study for the desktop: notes, planning and study systems, on the user's own server.
+//! Almaex for the desktop: notes, planning and study systems, on the user's own server.
 // Hide the console window on Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod api;
 mod app;
+mod brand;
+mod devscript;
 mod drawing;
 mod editor;
+mod focus;
 mod i18n;
 mod model;
 mod motion;
@@ -15,6 +18,7 @@ mod planning;
 mod rules;
 mod secrets;
 mod settings;
+mod sunset;
 mod systems;
 mod theme;
 mod titlebar;
@@ -23,7 +27,7 @@ mod ui;
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: titlebar::viewport(eframe::egui::ViewportBuilder::default())
-            .with_title("Helix Study")
+            .with_title("Almaex")
             .with_app_id("helix-study")
             .with_inner_size([1280.0, 820.0])
             .with_min_inner_size([900.0, 560.0])

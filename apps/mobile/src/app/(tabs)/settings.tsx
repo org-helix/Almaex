@@ -1,6 +1,8 @@
 import { router } from 'expo-router';
 import { CalendarSync, ChevronRight, LogOut, UserRound } from 'lucide-react-native';
 import { Switch, View } from 'react-native';
+import { HorizonPanel, PanelText, SectionHero } from '../../components/brand';
+import { brand } from '../../lib/theme';
 import { Button, Card, Chip, Eyebrow, ListRow, Row, Screen, Txt } from '../../components/ui';
 import { useApp } from '../../lib/app';
 
@@ -9,6 +11,7 @@ export default function Settings() {
   const chevron = <ChevronRight size={18} color={colors.muted} />;
   return (
     <Screen edges={[]}>
+      <SectionHero eyebrow={t.heroSettings[0]} lead={t.heroSettings[1]} accent={t.heroSettings[2]} />
       <Card>
         <Eyebrow>{t.account}</Eyebrow>
         <Txt variant="titleS">{user?.name}</Txt>
@@ -39,6 +42,25 @@ export default function Settings() {
           <Chip label="English" selected={lang === 'en'} onPress={() => setLang('en')} />
         </Row>
       </Card>
+      <HorizonPanel>
+        <PanelText variant="eyebrow" muted>
+          {t.principles}
+        </PanelText>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 12 }}>
+          <PanelText variant="display">0</PanelText>
+          <View style={{ flex: 1, paddingBottom: 6 }}>
+            <PanelText>{t.principlesZero}</PanelText>
+          </View>
+        </View>
+        {t.principlesItems.map(([title, text]) => (
+          <View key={title} style={{ gap: 2, paddingTop: 12, borderTopWidth: 1, borderTopColor: brand.amberLine }}>
+            <PanelText variant="label">{title}</PanelText>
+            <PanelText variant="bodyS" muted>
+              {text}
+            </PanelText>
+          </View>
+        ))}
+      </HorizonPanel>
       <Button
         label={t.signOut}
         icon={LogOut}

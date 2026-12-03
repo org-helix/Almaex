@@ -247,6 +247,7 @@ impl Systems {
         let c = pal();
         let systems = self.systems.data.clone().unwrap_or_default();
         egui::ScrollArea::vertical().id_salt("shelf").show(ui, |ui| {
+            crate::brand::section_hero(ui, tr("Systèmes", "Systems"), tr("Vos méthodes,", "Your methods,"), tr("qui progressent.", "getting better."), crate::brand::Card::Sunset);
             ui.label(theme::muted(tr(
                 "Des méthodes à suivre étape par étape. Chaque session garde vos réponses, et vos résultats se suivent dans le temps.",
                 "Methods to follow step by step. Each session keeps your answers, and your results show over time.",
@@ -439,7 +440,7 @@ impl Systems {
                                 .inner_margin(12)
                                 .show(col, |ui| {
                                     ui.set_width(ui.available_width());
-                                    ui.label(theme::title(value).size(24.0));
+                                    ui.label(theme::title(value).size(40.0));
                                     ui.label(theme::muted(label).size(12.0));
                                 });
                         }

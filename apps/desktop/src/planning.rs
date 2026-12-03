@@ -252,6 +252,13 @@ impl Planning {
             self.reload(&ctx, &client);
         }
 
+        crate::brand::section_hero(
+            ui,
+            tr("Planning", "Planning"),
+            tr("Votre temps,", "Your time,"),
+            tr("bien placé.", "well spent."),
+            crate::brand::Card::Sunset,
+        );
         ui.horizontal(|ui| {
             ui::segmented(
                 ui,

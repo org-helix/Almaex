@@ -2,6 +2,7 @@ import type { Goal, Task } from '@helix-study/shared';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { View } from 'react-native';
+import { SectionHero } from '../../components/brand';
 import { DayView } from '../../components/planning/DayView';
 import { GoalsView } from '../../components/planning/GoalsView';
 import { TasksView } from '../../components/planning/TasksView';
@@ -34,6 +35,7 @@ export default function Planning() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas }}>
       <View style={{ paddingHorizontal: space(4), paddingTop: space(2), paddingBottom: space(2), width: '100%', maxWidth: 720, alignSelf: 'center' }}>
+        <SectionHero eyebrow={t.heroPlanning[0]} lead={t.heroPlanning[1]} accent={t.heroPlanning[2]} />
         <Segmented
           value={view}
           onChange={setView}

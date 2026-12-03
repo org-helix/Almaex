@@ -8,7 +8,7 @@ use crate::i18n::tr;
 use crate::model::Block;
 use crate::rules;
 use crate::theme::{self, pal};
-use eframe::egui::{self, Color32, FontFamily, FontId, TextFormat, text::LayoutJob};
+use eframe::egui::{self, Color32, FontFamily, FontId, TextFormat, text::LayoutJob, vec2};
 
 pub enum Segment {
     Text(String),
@@ -58,6 +58,7 @@ pub fn show(
     segments: &mut Vec<Segment>,
     canvas: &mut Option<drawing::Canvas>,
 ) -> bool {
+    apply_focus(ui);
     let mut changed = false;
     let mut remove = None;
     let mut add_drawing_after = None;
@@ -118,6 +119,17 @@ pub fn show(
             }
         }
     }
+    // The empty space under the note writes at the end of its last text, like a page.
+    let rest = (ui.clip_rect().bottom() - ui.cursor().top()).max(80.0);
+    let (_, below) = ui.allocate_exact_size(vec2(ui.available_width(), rest), egui::Sense::click());
+    if below.clicked()
+        && let Some((i, Segment::Text(text))) = segments
+            .iter()
+            .enumerate()
+            .rfind(|(_, s)| matches!(s, Segment::Text(_)))
+    {
+        focus(ui, i, text.chars().count());
+    }
     if let Some(i) = remove {
         segments.remove(i);
         merge_texts(segments);
@@ -134,6 +146,34 @@ pub fn show(
         changed = true;
     }
     changed
+}
+
+/// Puts the caret in text segment `i` at char `at`, on the next frame: a click elsewhere
+/// first takes the focus away during this one.
+pub fn focus(ui: &egui::Ui, i: usize, at: usize) {
+    let frame = ui.ctx().cumulative_frame_nr();
+    ui.data_mut(|d| d.insert_temp(egui::Id::unique("editor-focus"), (i, at, frame)));
+    ui.ctx().request_repaint();
+}
+
+fn apply_focus(ui: &egui::Ui) {
+    let key = egui::Id::unique("editor-focus");
+    let Some((i, at, frame)) = ui.data(|d| d.get_temp::<(usize, usize, u64)>(key)) else {
+        return;
+    };
+    // Not in the frame it was asked: that frame's keys (Enter in the title) aren't for the text.
+    if frame == ui.ctx().cumulative_frame_nr() {
+        return;
+    }
+    ui.data_mut(|d| d.remove::<(usize, usize, u64)>(key));
+    let id = ui.make_persistent_id(egui::IdSalt::new(("segment", i)));
+    let mut state = egui::text_edit::TextEditState::load(ui.ctx(), id).unwrap_or_default();
+    let at = egui::text::CCursor::new(at);
+    state
+        .cursor
+        .set_char_range(Some(egui::text::CCursorRange::one(at)));
+    state.store(ui.ctx(), id);
+    ui.memory_mut(|m| m.request_focus(id));
 }
 
 /// Two text segments in a row (after a drawing is deleted) become one.

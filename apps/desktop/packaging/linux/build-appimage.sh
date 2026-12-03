@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds dist/helix-study-linux.AppImage: one file that runs on most x86-64 distributions.
+# Builds dist/almaex-linux.AppImage: one file that runs on most x86-64 distributions.
 # Run on Linux from the repository root. Build on the oldest supported system
 # (CI uses Ubuntu 22.04): the AppImage needs a glibc at least as recent as the build's.
 set -euo pipefail
@@ -10,7 +10,7 @@ tool_sha256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
 cargo build --release --locked
 
 appdir=dist/AppDir
-rm -rf "$appdir" dist/helix-study-linux.AppImage
+rm -rf "$appdir" dist/almaex-linux.AppImage
 mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications" \
   "$appdir/usr/share/icons/hicolor/256x256/apps" "$appdir/usr/share/licenses/helix-study"
 install -m 755 target/release/helix-study "$appdir/usr/bin/helix-study"
@@ -29,5 +29,5 @@ fi
 echo "$tool_sha256  $tool" | sha256sum --check
 chmod +x "$tool"
 # Extract-and-run: no FUSE needed on the build machine.
-APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 "$tool" --no-appstream "$appdir" dist/helix-study-linux.AppImage
-echo "dist/helix-study-linux.AppImage"
+APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 "$tool" --no-appstream "$appdir" dist/almaex-linux.AppImage
+echo "dist/almaex-linux.AppImage"

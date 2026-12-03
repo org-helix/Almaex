@@ -2,20 +2,20 @@
 ;
 ; Build helix-study first, then from the repository root:
 ;   iscc packaging\windows\helix-study.iss
-; The installer lands in dist\helix-study-windows-setup.exe.
+; The installer lands in dist\almaex-windows-setup.exe.
 ;
 ; Installs for the current user by default: no administrator rights, no UAC prompt.
-; IT staff can install for every user of the machine with:  helix-study-windows-setup.exe /ALLUSERS
-; Silent install:  helix-study-windows-setup.exe /VERYSILENT /SUPPRESSMSGBOXES
+; IT staff can install for every user of the machine with:  almaex-windows-setup.exe /ALLUSERS
+; Silent install:  almaex-windows-setup.exe /VERYSILENT /SUPPRESSMSGBOXES
 
-#define AppName "Helix Study"
+#define AppName "Almaex"
 #define Exe "..\..\target\release\helix-study.exe"
 #ifndef AppVersion
   #define AppVersion GetStringFileInfo(Exe, "ProductVersion")
 #endif
 
 [Setup]
-; Never change AppId: it is how Windows recognises Helix Study for updates and uninstall.
+; Never change AppId: it is how Windows recognises Almaex for updates and uninstall.
 AppId={{FF4D5A7A-DCC2-43EF-AAFB-9CDC7B753F6E}
 AppName={#AppName}
 AppVersion={#AppVersion}
@@ -50,7 +50,7 @@ WizardSmallImageFile=wizard-small-100.bmp,wizard-small-125.bmp,wizard-small-150.
 ShowLanguageDialog=auto
 
 OutputDir=..\..\dist
-OutputBaseFilename=helix-study-windows-setup
+OutputBaseFilename=almaex-windows-setup
 Compression=lzma2/max
 SolidCompression=yes
 
@@ -64,6 +64,11 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "{#Exe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\assets\fonts\OFL-*.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
+
+[InstallDelete]
+; The shortcuts from before the app was renamed (Helix Study, up to 0.4).
+Type: files; Name: "{autoprograms}\Helix Study.lnk"
+Type: files; Name: "{autodesktop}\Helix Study.lnk"
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\helix-study.exe"

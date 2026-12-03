@@ -4,6 +4,7 @@ import { Play, Plus, Repeat, Sparkles } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
+import { SectionHero } from '../../components/brand';
 import { CuboidTile, SystemCuboid } from '../../components/systems/CuboidTile';
 import { Button, Empty, ErrorText, Eyebrow, Grid, Screen, Sheet, Txt } from '../../components/ui';
 import { errorText, useApp } from '../../lib/app';
@@ -61,6 +62,7 @@ export default function Systems() {
 
   return (
     <Screen edges={[]} wide>
+      <SectionHero eyebrow={t.heroSystems[0]} lead={t.heroSystems[1]} accent={t.heroSystems[2]} />
       <Txt color={colors.muted} style={{ maxWidth: 640 }}>
         {t.systemsIntro}
       </Txt>

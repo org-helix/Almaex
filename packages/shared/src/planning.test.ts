@@ -116,3 +116,19 @@ describe('drawing blocks', () => {
     expect(editText([newBlock()], 0, '/dess').blocks[0]!.type).toBe('paragraph');
   });
 });
+
+describe('pixel sunset', () => {
+  it('paints the scene: sky on top, the sun near the horizon, hills below', async () => {
+    const { sunsetPixels, sunForHour } = await import('./sunset');
+    const [w, h] = [80, 40];
+    const px = sunsetPixels(w, h, { sunX: 0.5 });
+    const rgb = (x: number, y: number) => Array.from(px.slice((y * w + x) * 3, (y * w + x) * 3 + 3));
+    expect(rgb(0, 0)).toEqual([0x32, 0x29, 0x21]);
+    // The top of the Pale Amber sun (radius 5), in the middle, above the hills.
+    expect(rgb(40, Math.floor(h * 0.8) - 4)).toEqual([0xfa, 0xf6, 0xed]);
+    expect(rgb(0, h - 1)).toEqual([0x32, 0x29, 0x21]);
+    expect(sunForHour(6).sunX).toBeCloseTo(0.12);
+    expect(sunForHour(20).sunX).toBeCloseTo(0.88);
+    expect(sunForHour(23).stars).toBeGreaterThan(sunForHour(12).stars!);
+  });
+});

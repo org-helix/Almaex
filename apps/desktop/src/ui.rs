@@ -168,10 +168,22 @@ pub fn row(
     subtitle: &str,
     selected: bool,
 ) -> Response {
+    row_sensing(ui, glyph, title, subtitle, selected, Sense::click())
+}
+
+/// [`row`] that can also be dragged, with `Sense::click_and_drag()`.
+pub fn row_sensing(
+    ui: &mut Ui,
+    glyph: lucide_icons::Icon,
+    title: &str,
+    subtitle: &str,
+    selected: bool,
+    sense: Sense,
+) -> Response {
     let c = pal();
     let width = ui.available_width();
     let height = if subtitle.is_empty() { 36.0 } else { 52.0 };
-    let (rect, resp) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, height), sense);
     let fill = if selected {
         c.selected
     } else if resp.hovered() {

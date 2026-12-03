@@ -1,7 +1,7 @@
 import type { BlockType } from '@helix-study/shared';
 
 const fr = {
-  appName: 'Helix Study',
+  appName: 'Almaex',
   cancel: 'Annuler',
   ok: 'OK',
   save: 'Enregistrer',
@@ -36,7 +36,7 @@ const fr = {
   connectTitle: 'Connexion au serveur',
   serverAddress: 'Adresse du serveur',
   serverPlaceholder: 'mon-serveur.vercel.app',
-  notHelix: 'Cette adresse ne répond pas comme un serveur Helix Study.',
+  notHelix: 'Cette adresse ne répond pas comme un serveur Almaex.',
   setupTitle: 'Créez votre compte',
   setupBody: 'Ce serveur est neuf : ce compte en sera le propriétaire.',
   loginTitle: 'Connectez-vous',
@@ -134,6 +134,21 @@ const fr = {
   topLevel: 'Notes (sans dossier)',
   folderActions: 'Dossier',
   deletedAgo: (days: number) => (days < 1 ? 'Supprimée aujourd’hui' : days < 2 ? 'Supprimée hier' : `Supprimée il y a ${days} jours`),
+
+  heroNotes: ['Notes', 'Vos notes,', 'bien rangées.'] as [string, string, string],
+  heroPlanning: ['Planning', 'Votre temps,', 'bien placé.'] as [string, string, string],
+  heroSystems: ['Systèmes', 'Vos méthodes,', 'qui progressent.'] as [string, string, string],
+  heroSettings: ['Réglages', 'Votre espace,', 'vos données.'] as [string, string, string],
+  welcomeEyebrow: 'Libre · Sans compte · Sans pistage',
+  welcomeLead: 'Vos études,',
+  welcomeAccent: 'organisées.',
+  principles: 'Principes',
+  principlesZero: 'pisteur, pub ou dépendance.',
+  principlesItems: [
+    ['Sur votre serveur', 'Vos notes, votre planning et vos systèmes restent chez vous, sur votre propre Vercel.'],
+    ['Sans compte Helix', 'Personne d’autre que vous n’a besoin de savoir que vous étudiez.'],
+    ['Libre', 'Le code est ouvert : chacun peut le lire, le modifier et le faire tourner.'],
+  ] as [string, string][],
 
   calendars: 'Agendas',
   importTitle: 'Agendas importés',
@@ -260,7 +275,7 @@ const fr = {
   editProfile: 'Modifier mon profil',
   signOut: 'Se déconnecter',
 
-  welcomeNoteTitle: 'Bienvenue dans Helix Study',
+  welcomeNoteTitle: 'Bienvenue dans Almaex',
   welcomeNote: (goals: string[]) =>
     [
       '# Bienvenue 👋',
@@ -278,7 +293,7 @@ const fr = {
 type Dict = typeof fr;
 
 const en: Dict = {
-  appName: 'Helix Study',
+  appName: 'Almaex',
   cancel: 'Cancel',
   ok: 'OK',
   save: 'Save',
@@ -313,7 +328,7 @@ const en: Dict = {
   connectTitle: 'Connect to the server',
   serverAddress: 'Server address',
   serverPlaceholder: 'my-server.vercel.app',
-  notHelix: 'This address doesn’t answer like a Helix Study server.',
+  notHelix: 'This address doesn’t answer like an Almaex server.',
   setupTitle: 'Create your account',
   setupBody: 'This server is new: this account will own it.',
   loginTitle: 'Sign in',
@@ -411,6 +426,21 @@ const en: Dict = {
   topLevel: 'Notes (no folder)',
   folderActions: 'Folder',
   deletedAgo: (days) => (days < 1 ? 'Deleted today' : days < 2 ? 'Deleted yesterday' : `Deleted ${days} days ago`),
+
+  heroNotes: ['Notes', 'Your notes,', 'neatly kept.'],
+  heroPlanning: ['Planning', 'Your time,', 'well spent.'],
+  heroSystems: ['Systems', 'Your methods,', 'getting better.'],
+  heroSettings: ['Settings', 'Your space,', 'your data.'],
+  welcomeEyebrow: 'Free · No account · No tracking',
+  welcomeLead: 'Your studies,',
+  welcomeAccent: 'organised.',
+  principles: 'Principles',
+  principlesZero: 'trackers, ads or lock-in.',
+  principlesItems: [
+    ['On your server', 'Your notes, planning and systems stay with you, on your own Vercel.'],
+    ['No Helix account', 'Nobody but you needs to know you study.'],
+    ['Open source', 'Anyone can read, change and run the code.'],
+  ],
 
   calendars: 'Calendars',
   importTitle: 'Imported calendars',
@@ -537,7 +567,7 @@ const en: Dict = {
   editProfile: 'Edit my profile',
   signOut: 'Sign out',
 
-  welcomeNoteTitle: 'Welcome to Helix Study',
+  welcomeNoteTitle: 'Welcome to Almaex',
   welcomeNote: (goals) =>
     [
       '# Welcome 👋',

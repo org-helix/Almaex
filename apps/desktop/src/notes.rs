@@ -116,6 +116,9 @@ impl Notes {
     }
 
     fn open_note(&mut self, ctx: &egui::Context, client: &Client, id: &str) {
+        if self.open.as_ref().is_some_and(|o| o.id == id) {
+            return;
+        }
         self.flush(ctx, client);
         let c = client.clone();
         let path = format!("/api/notes/{id}");
@@ -142,6 +145,15 @@ impl Notes {
             let path = format!("/api/notes/{}", open.id);
             open.saving
                 .start(api::spawn(ctx, move || c.patch(&path, &body)));
+        }
+    }
+
+    /// When the window closes: the last changes are sent, and waited for.
+    pub fn save_before_exit(&mut self, client: &Client) {
+        let Some(open) = &mut self.open else { return };
+        if open.dirty_since.take().is_some() {
+            let body = json!({ "title": open.title, "blocks": editor::blocks(&open.segments) });
+            let _ = client.patch::<Value>(&format!("/api/notes/{}", open.id), &body);
         }
     }
 
@@ -175,6 +187,17 @@ impl Notes {
         }
         self.autosave(&ctx, &client);
 
+        crate::brand::section_hero(
+            ui,
+            tr("Notes", "Notes"),
+            tr("Vos notes,", "Your notes,"),
+            tr("bien rangées.", "neatly kept."),
+            if self.open.is_some() {
+                crate::brand::Card::Focus
+            } else {
+                crate::brand::Card::Hidden
+            },
+        );
         let height = ui.available_height();
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
@@ -186,7 +209,9 @@ impl Notes {
         self.dialogs(&ctx, &client);
     }
 
-    fn autosave(&mut self, ctx: &egui::Context, client: &Client) {
+    /// Saves the open note 0.8 s after its last change; runs on every frame, whatever the
+    /// section on screen.
+    pub fn autosave(&mut self, ctx: &egui::Context, client: &Client) {
         let now = ctx.input(|i| i.time);
         let Some(open) = &mut self.open else { return };
         if let Some(result) = open.saving.poll() {
@@ -355,9 +380,15 @@ impl Notes {
                 self.content.error.clone(),
             ),
         };
+        let notes_empty_before = match &self.place {
+            Place::Recent => self.recent.data.is_none(),
+            Place::Trash => self.trash.data.is_none(),
+            Place::Folder(_) => self.content.data.is_none(),
+        };
         ui.horizontal(|ui| {
             ui.label(theme::title(&title));
-            if loading {
+            // Only the first load shows; a refresh after a save stays quiet.
+            if loading && notes_empty_before {
                 ui.spinner();
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -401,29 +432,13 @@ impl Notes {
                 .map(|c| c.notes.clone())
                 .unwrap_or_default(),
         };
-        let subfolders: Vec<Folder> = match &self.place {
-            Place::Folder(_) => self
-                .content
-                .data
-                .as_ref()
-                .map(|c| c.folders.clone())
-                .unwrap_or_default(),
-            _ => Vec::new(),
-        };
         let open_id = self.open.as_ref().map(|o| o.id.clone());
         let grid = env.settings.notes_grid;
         let mut open = None;
         egui::ScrollArea::vertical()
             .id_salt("notes")
             .show(ui, |ui| {
-                for folder in &subfolders {
-                    if ui::row(ui, Icon::Folder, &folder.name, "", false).clicked() {
-                        self.place = Place::Folder(Some(folder.id.clone()));
-                        self.reload(&ctx, &client);
-                        return;
-                    }
-                }
-                if notes.is_empty() && subfolders.is_empty() && !loading {
+                if notes.is_empty() && !loading {
                     ui.add_space(24.0);
                     ui.label(theme::muted(tr(
                         "Rien ici pour l’instant. Créez une note avec +.",
@@ -476,13 +491,15 @@ impl Notes {
         } else {
             Icon::FileText
         };
-        let resp = ui
-            .dnd_drag_source(
-                egui::Id::unique(("note", &note.id)),
-                note.id.clone(),
-                |ui| ui::row(ui, glyph, &title, &subtitle, selected),
-            )
-            .inner;
+        let resp = ui::row_sensing(
+            ui,
+            glyph,
+            &title,
+            &subtitle,
+            selected,
+            Sense::click_and_drag(),
+        );
+        drag_note(&resp, note, &title);
         let clicked = resp.clicked();
         self.note_menu(&resp, env, note);
         clicked
@@ -498,57 +515,55 @@ impl Notes {
         let c = pal();
         let width = ((ui.available_width() - 8.0) / 2.0).max(120.0);
         let resp = ui
-            .dnd_drag_source(
-                egui::Id::unique(("card", &note.id)),
-                note.id.clone(),
-                |ui| {
-                    let (rect, resp) = ui.allocate_exact_size(vec2(width, 132.0), Sense::click());
-                    let p = ui.painter_at(rect);
-                    p.rect_filled(
-                        rect,
-                        CornerRadius::same(12),
-                        if selected {
-                            c.selected
-                        } else if resp.hovered() {
-                            c.fill_hover
-                        } else {
-                            c.panel
-                        },
-                    );
-                    let inner = rect.shrink(12.0);
-                    let title = if note.title.is_empty() {
-                        tr("Sans titre", "Untitled").to_owned()
+            .scope(|ui| {
+                let (rect, resp) =
+                    ui.allocate_exact_size(vec2(width, 132.0), Sense::click_and_drag());
+                let p = ui.painter_at(rect);
+                p.rect_filled(
+                    rect,
+                    CornerRadius::same(12),
+                    if selected {
+                        c.selected
+                    } else if resp.hovered() {
+                        c.fill_hover
                     } else {
-                        note.title.clone()
-                    };
-                    let t = p.layout(
-                        title,
-                        egui::FontId::new(14.0, theme::medium()),
-                        c.text,
-                        inner.width(),
+                        c.panel
+                    },
+                );
+                let inner = rect.shrink(12.0);
+                let title = if note.title.is_empty() {
+                    tr("Sans titre", "Untitled").to_owned()
+                } else {
+                    note.title.clone()
+                };
+                let t = p.layout(
+                    title,
+                    egui::FontId::new(14.0, theme::medium()),
+                    c.text,
+                    inner.width(),
+                );
+                let th = t.size().y.min(40.0);
+                p.galley(inner.min, t, c.text);
+                let preview = p.layout(
+                    ui::truncate(&note.preview, 110),
+                    egui::FontId::proportional(12.5),
+                    c.muted,
+                    inner.width(),
+                );
+                p.galley(inner.min + vec2(0.0, th + 6.0), preview, c.muted);
+                if note.pinned {
+                    p.text(
+                        inner.right_top(),
+                        egui::Align2::RIGHT_TOP,
+                        Icon::Pin.unicode().to_string(),
+                        egui::FontId::new(13.0, theme::icons()),
+                        c.accent,
                     );
-                    let th = t.size().y.min(40.0);
-                    p.galley(inner.min, t, c.text);
-                    let preview = p.layout(
-                        ui::truncate(&note.preview, 110),
-                        egui::FontId::proportional(12.5),
-                        c.muted,
-                        inner.width(),
-                    );
-                    p.galley(inner.min + vec2(0.0, th + 6.0), preview, c.muted);
-                    if note.pinned {
-                        p.text(
-                            inner.right_top(),
-                            egui::Align2::RIGHT_TOP,
-                            Icon::Pin.unicode().to_string(),
-                            egui::FontId::new(13.0, theme::icons()),
-                            c.accent,
-                        );
-                    }
-                    resp
-                },
-            )
+                }
+                resp
+            })
             .inner;
+        drag_note(&resp, note, &note.title);
         let clicked = resp.clicked();
         self.note_menu(&resp, env, note);
         clicked
@@ -737,6 +752,7 @@ impl Notes {
     fn editor(&mut self, ui: &mut egui::Ui, _env: &mut Env) {
         let ctx = ui.ctx().clone();
         let Some(open) = &mut self.open else {
+            crate::brand::backdrop(ui, ui.max_rect());
             ui.vertical_centered(|ui| {
                 ui.add_space(ui.available_height() / 3.0);
                 ui.label(theme::icon(Icon::NotebookPen, 36.0, pal().accent));
@@ -785,6 +801,18 @@ impl Notes {
                         .frame(egui::Frame::NONE)
                         .desired_width(f32::INFINITY),
                 );
+                // Enter or ↓ in the title goes on to the text.
+                // (A single line lets go of the focus on Enter.)
+                let enter = title.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                let down = title.has_focus() && ui.input(|i| i.key_pressed(egui::Key::ArrowDown));
+                if (enter || down)
+                    && let Some(i) = open
+                        .segments
+                        .iter()
+                        .position(|s| matches!(s, Segment::Text(_)))
+                {
+                    editor::focus(ui, i, 0);
+                }
                 ui.add_space(8.0);
                 let changed = editor::show(ui, &mut open.segments, &mut open.canvas);
                 if title.changed() || changed {
@@ -892,6 +920,31 @@ impl Notes {
 }
 
 /// A fixed-width column with its own scrolling.
+/// A note dragged toward a folder: the payload, and its title following the pointer.
+fn drag_note(resp: &egui::Response, note: &NoteSummary, title: &str) {
+    if !resp.dragged() {
+        return;
+    }
+    resp.dnd_set_drag_payload(note.id.clone());
+    resp.ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+    if let Some(pos) = resp.ctx.pointer_interact_pos() {
+        egui::Area::new(egui::Id::unique("note-drag"))
+            .order(egui::Order::Tooltip)
+            .fixed_pos(pos + vec2(12.0, 8.0))
+            .interactable(false)
+            .show(&resp.ctx, |ui| {
+                egui::Frame::new()
+                    .fill(pal().selected)
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(Margin::symmetric(10, 6))
+                    .show(ui, |ui| {
+                        ui.label(theme::icon(Icon::FileText, 14.0, pal().text));
+                        ui.label(RichText::new(title).color(pal().text));
+                    });
+            });
+    }
+}
+
 fn column(ui: &mut egui::Ui, width: f32, height: f32, add: impl FnOnce(&mut egui::Ui)) {
     ui.allocate_ui_with_layout(
         vec2(width, height),

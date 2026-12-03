@@ -1,10 +1,10 @@
 name: Release
 
 # Push a tag like v0.1.0 to build the apps and publish a GitHub release with
-#   helix-study-android.apk          Android
-#   helix-study-windows-setup.exe    Windows installer (current user, no admin rights)
-#   helix-study-macos.dmg            macOS universal app (Apple Silicon and Intel)
-#   helix-study-linux.AppImage       Linux, one executable file (x86-64)
+#   almaex-android.apk          Android
+#   almaex-windows-setup.exe    Windows installer (current user, no admin rights)
+#   almaex-macos.dmg            macOS universal app (Apple Silicon and Intel)
+#   almaex-linux.AppImage       Linux, one executable file (x86-64)
 # The file names carry no version, so .../releases/latest/download/<file> always points at
 # the newest one. Run by hand to only build the APK (as an artifact).
 # Release notes come from docs/releases/<tag>.md when that file exists, otherwise they are
@@ -45,7 +45,7 @@ jobs:
           npx expo prebuild --platform android --no-install
           (cd android && ./gradlew --stacktrace assembleRelease)
           mkdir -p dist
-          cp android/app/build/outputs/apk/release/app-release.apk dist/helix-study-android.apk
+          cp android/app/build/outputs/apk/release/app-release.apk dist/almaex-android.apk
       - name: Sign with the release key
         env:
           KEYSTORE_BASE64: ${{ secrets.HELIX_STUDY_KEYSTORE_BASE64 }}
@@ -68,14 +68,14 @@ jobs:
           # Replaces the debug signature of the Expo template with the release one.
           "$apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-pass env:KEYSTORE_PASSWORD \
             --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASSWORD \
-            --out signed.apk helix-study-android.apk
-          mv signed.apk helix-study-android.apk
-          "$apksigner" verify --print-certs helix-study-android.apk
+            --out signed.apk almaex-android.apk
+          mv signed.apk almaex-android.apk
+          "$apksigner" verify --print-certs almaex-android.apk
           rm "$RUNNER_TEMP/release.jks"
       - uses: actions/upload-artifact@v7
         with:
-          name: helix-study-android.apk
-          path: apps/mobile/dist/helix-study-android.apk
+          name: almaex-android.apk
+          path: apps/mobile/dist/almaex-android.apk
           if-no-files-found: error
 
   desktop:
@@ -84,10 +84,10 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - { name: windows, os: windows-latest, file: helix-study-windows-setup.exe }
-          - { name: macos, os: macos-latest, file: helix-study-macos.dmg }
+          - { name: windows, os: windows-latest, file: almaex-windows-setup.exe }
+          - { name: macos, os: macos-latest, file: almaex-macos.dmg }
           # Oldest supported Ubuntu: the AppImage then runs on any newer glibc.
-          - { name: linux, os: ubuntu-22.04, file: helix-study-linux.AppImage }
+          - { name: linux, os: ubuntu-22.04, file: almaex-linux.AppImage }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -152,6 +152,6 @@ jobs:
             notes=(--generate-notes)
           fi
           gh release create "$GITHUB_REF_NAME" dist/* \
-            --title "Helix Study $GITHUB_REF_NAME" \
+            --title "Almaex $GITHUB_REF_NAME" \
             "${notes[@]}" \
             --verify-tag

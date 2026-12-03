@@ -12,6 +12,7 @@ import { errorText, useApp } from '../lib/app';
 import { useColumns, useWide } from '../lib/layout';
 import { usePref } from '../lib/prefs';
 import { space } from '../lib/theme';
+import { SectionHero } from './brand';
 import { NoteActionsSheet } from './notes/NoteActionsSheet';
 import { FolderItem, NoteCard, NoteRow } from './notes/NoteItems';
 import { Prompt, type PromptRequest } from './Prompt';
@@ -176,6 +177,7 @@ export function FolderView({ folderId }: { folderId: string | null }) {
         contentContainerStyle={{ padding: space(grid ? 3 : 4), gap: space(1), paddingBottom: space(24) }}
         ListHeaderComponent={
           <View style={{ gap: space(3), paddingBottom: space(2), paddingHorizontal: grid ? space(1) : 0 }}>
+            {root && <SectionHero eyebrow={t.heroNotes[0]} lead={t.heroNotes[1]} accent={t.heroNotes[2]} />}
             {root && (
               <Segmented
                 value={mode}

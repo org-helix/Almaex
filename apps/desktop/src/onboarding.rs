@@ -6,7 +6,7 @@ use crate::i18n::tr;
 use crate::model::{Profile, Session, User};
 use crate::rules;
 use crate::theme::{self, pal};
-use crate::ui;
+use crate::{brand, ui};
 use eframe::egui::{self, RichText, vec2};
 use serde_json::json;
 
@@ -103,9 +103,16 @@ impl Arrival {
 
     pub fn show(&mut self, ui: &mut egui::Ui, client: Option<&Client>) -> Option<Outcome> {
         let mut outcome = None;
+        if matches!(self.step, Step::Welcome) {
+            brand::backdrop(ui, ui.max_rect());
+        }
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.vertical_centered(|ui| {
-                ui.set_max_width(560.0);
+                ui.set_max_width(if matches!(self.step, Step::Welcome) {
+                    1040.0
+                } else {
+                    560.0
+                });
                 ui.add_space(48.0);
                 ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
                     match self.step {
@@ -121,36 +128,45 @@ impl Arrival {
     }
 
     fn welcome(&mut self, ui: &mut egui::Ui) {
-        ui.add(
-            egui::Image::new(egui::include_image!("../assets/icon/helix-study.png"))
-                .fit_to_exact_size(vec2(72.0, 72.0)),
-        );
-        ui.add_space(16.0);
-        ui.label(theme::eyebrow("Helix Study"));
-        ui.label(
-            RichText::new(tr("Vos études, organisées.", "Your studies, organised."))
-                .family(theme::display())
-                .size(36.0)
-                .color(pal().text),
-        );
-        ui.add_space(8.0);
-        ui.label(RichText::new(tr(
-            "Notes, planning et systèmes de travail, sur votre propre serveur. Sans pub, sans pistage.",
-            "Notes, planning and study systems, on your own server. No ads, no tracking.",
-        )).size(16.0));
-        ui.add_space(32.0);
-        if theme::primary_button(ui, tr("Installer mon serveur", "Install my server")).clicked() {
-            self.step = Step::Install;
-        }
-        ui.label(theme::muted(tr(
-            "Gratuit, environ 3 minutes",
-            "Free, about 3 minutes",
-        )));
-        ui.add_space(12.0);
-        if theme::ghost_button(ui, tr("J’ai déjà un serveur", "I already have a server")).clicked()
-        {
-            self.step = Step::Connect;
-        }
+        let show = brand::rise(ui, egui::Id::unique("welcome"), 0.0);
+        let width = ui.available_width();
+        // The sunset is the window's backdrop now; the text keeps the left of it.
+        let art = width * 0.4;
+        ui.horizontal_top(|ui| {
+            ui.allocate_ui_with_layout(
+                vec2(width - art - 32.0, art),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.multiply_opacity(show);
+                    ui.add_space(40.0 + 12.0 * (1.0 - show));
+                    ui.label(theme::eyebrow(tr(
+                        "Libre · Sans compte · Sans pistage",
+                        "Free · No account · No tracking",
+                    )));
+                    ui.add_space(4.0);
+                    brand::two_tone(ui, tr("Vos études,", "Your studies,"), tr("organisées.", "organised."), 46.0);
+                    ui.add_space(10.0);
+                    ui.label(
+                        RichText::new(tr(
+                            "Notes, planning et systèmes de travail, sur votre propre serveur. Sans pub, sans pistage.",
+                            "Notes, planning and study systems, on your own server. No ads, no tracking.",
+                        ))
+                        .size(16.0),
+                    );
+                    ui.add_space(28.0);
+                    ui.horizontal(|ui| {
+                        if theme::primary_button(ui, tr("Installer mon serveur", "Install my server")).clicked() {
+                            self.step = Step::Install;
+                        }
+                        if theme::ghost_button(ui, tr("J’ai déjà un serveur", "I already have a server")).clicked() {
+                            self.step = Step::Connect;
+                        }
+                    });
+                    ui.add_space(6.0);
+                    ui.label(theme::muted(tr("Gratuit, environ 3 minutes", "Free, about 3 minutes")).size(12.5));
+                },
+            );
+        });
     }
 
     fn install(&mut self, ui: &mut egui::Ui) {
@@ -455,7 +471,7 @@ impl Arrival {
                 .map(|(_, fr, en)| tr(fr, en).to_owned())
                 .collect();
             let welcome = welcome_note(&goal_names);
-            let title = tr("Bienvenue dans Helix Study", "Welcome to Helix Study");
+            let title = tr("Bienvenue dans Almaex", "Welcome to Almaex");
             self.saving = Some(api::spawn(ui.ctx(), move || {
                 // Saved first, so a retry after a failed seeding can't create the folders twice.
                 let user: User = client.patch("/api/me", &json!({ "profile": profile }))?;

@@ -60,7 +60,7 @@ export function readEvents(ics: string, calendarId: string, from: Date, to: Date
 /** The user's time blocks as an iCal feed. */
 export function writeFeed(blocks: Timeblock[], name: string): string {
   const calendar = new ICAL.Component(['vcalendar', [], []]);
-  calendar.updatePropertyWithValue('prodid', '-//Helix//Helix Study//EN');
+  calendar.updatePropertyWithValue('prodid', '-//Helix//Almaex//EN');
   calendar.updatePropertyWithValue('version', '2.0');
   calendar.updatePropertyWithValue('x-wr-calname', name);
   const now = ICAL.Time.fromJSDate(new Date(), true);

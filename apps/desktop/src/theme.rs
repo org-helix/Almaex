@@ -11,8 +11,9 @@ use eframe::egui::{
     self, Button, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin,
     Response, RichText, Shadow, Stroke, TextStyle, Ui, vec2,
 };
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 // ── Helix brand palette ────────────────────────────────────────────────────
 const RED: Color32 = Color32::from_rgb(0xB2, 0x4E, 0x30); // the only action accent
@@ -58,6 +59,8 @@ pub struct Palette {
     pub accent: Color32,
     pub accent_hover: Color32,
     pub on_accent: Color32,
+    /// The accent as text and marks (headline accents, menu mark, liquid crest).
+    pub highlight: Color32,
     pub link: Color32,
     pub error: Color32,
     /// Floating hints and toasts: the opposite of the canvas.
@@ -83,6 +86,7 @@ pub const LIGHT: Palette = Palette {
     accent: RED,
     accent_hover: RUST,
     on_accent: PAPER,
+    highlight: RED,
     link: RED,
     error: RUST,
     inverse: INK,
@@ -107,6 +111,7 @@ pub const DARK: Palette = Palette {
     accent: RED,
     accent_hover: RUST,
     on_accent: PAPER,
+    highlight: Color32::from_rgb(0xE0, 0x80, 0x5F),
     link: BLUSH,
     // Helix: extrapolated — same status colours as Emufy's dark variant.
     error: Color32::from_rgb(0xFF, 0x8A, 0x8A),
@@ -115,14 +120,107 @@ pub const DARK: Palette = Palette {
 };
 
 static IS_DARK: AtomicBool = AtomicBool::new(true);
+static TINT: AtomicU8 = AtomicU8::new(0);
+
+/// The colour themes: Helix's sunset, then a few others on the same structure.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Tint {
+    #[default]
+    Sunset,
+    Ocean,
+    Forest,
+    Plum,
+    Graphite,
+}
+
+impl Tint {
+    pub const ALL: [Tint; 5] = [
+        Tint::Sunset,
+        Tint::Ocean,
+        Tint::Forest,
+        Tint::Plum,
+        Tint::Graphite,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Tint::Sunset => crate::i18n::tr("Couchant", "Sunset"),
+            Tint::Ocean => crate::i18n::tr("Océan", "Ocean"),
+            Tint::Forest => crate::i18n::tr("Forêt", "Forest"),
+            Tint::Plum => crate::i18n::tr("Prune", "Plum"),
+            Tint::Graphite => crate::i18n::tr("Graphite", "Graphite"),
+        }
+    }
+}
+
+const fn rgb(v: u32) -> Color32 {
+    Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
+}
+
+/// One theme: dark canvas, panel and selection, accent and its hover, dark highlight,
+/// light selection.
+const fn tinted(base: [u32; 7]) -> [Palette; 2] {
+    let [
+        canvas,
+        panel,
+        selected,
+        accent,
+        hover,
+        highlight,
+        light_selected,
+    ] = base;
+    [
+        Palette {
+            canvas: rgb(canvas),
+            panel: rgb(panel),
+            field: rgb(canvas),
+            selected: rgb(selected),
+            accent: rgb(accent),
+            accent_hover: rgb(hover),
+            highlight: rgb(highlight),
+            ..DARK
+        },
+        Palette {
+            selected: rgb(light_selected),
+            accent: rgb(accent),
+            accent_hover: rgb(hover),
+            highlight: rgb(accent),
+            link: rgb(accent),
+            ..LIGHT
+        },
+    ]
+}
+
+static PALETTES: [[Palette; 2]; 5] = [
+    [DARK, LIGHT],
+    tinted([
+        0x12181E, 0x1A222B, 0x1F3A52, 0x2F6E9E, 0x245678, 0x7FB2E5, 0xD6E6F3,
+    ]),
+    tinted([
+        0x141A15, 0x1C241D, 0x24402B, 0x3E7A4C, 0x2F5E3A, 0x7DC98F, 0xDCEBDD,
+    ]),
+    tinted([
+        0x1A1520, 0x231C2B, 0x432A4F, 0x8A4A9E, 0x6C3A7C, 0xD29BE3, 0xEEDDF3,
+    ]),
+    tinted([
+        0x161616, 0x202020, 0x3A3A3A, 0x4A4A4A, 0x333333, 0xD0D0D0, 0xE6E6E6,
+    ]),
+];
 
 /// The palette in use.
 pub fn pal() -> &'static Palette {
+    let [dark, light] = &PALETTES[TINT.load(Ordering::Relaxed) as usize];
     if IS_DARK.load(Ordering::Relaxed) {
-        &DARK
+        dark
     } else {
-        &LIGHT
+        light
     }
+}
+
+/// Switch to another colour theme.
+pub fn set_tint(ctx: &egui::Context, tint: Tint) {
+    TINT.store(tint as u8, Ordering::Relaxed);
+    ctx.all_styles_mut(style);
 }
 
 // ── Type ───────────────────────────────────────────────────────────────────
@@ -162,8 +260,7 @@ pub fn icon_button(ui: &mut Ui, glyph: lucide_icons::Icon, tip: &str) -> Respons
 pub fn ink_of(role: &str) -> Color32 {
     let dark = pal().dark;
     match (role, dark) {
-        ("accent", true) => Color32::from_rgb(0xE0, 0x80, 0x5F),
-        ("accent", false) => RED,
+        ("accent", _) => pal().highlight,
         ("blush", true) => BLUSH,
         ("blush", false) => Color32::from_rgb(0xB0, 0x7A, 0x6A),
         ("green", true) => Color32::from_rgb(0x4A, 0xDE, 0x80),
@@ -416,7 +513,7 @@ mod tests {
 
     #[test]
     fn text_pairs_meet_wcag_aa() {
-        for p in [&LIGHT, &DARK] {
+        for p in PALETTES.iter().flatten() {
             let name = if p.dark { "dark" } else { "light" };
             for (fg, bg, what) in [
                 (p.text, p.canvas, "text on canvas"),

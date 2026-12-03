@@ -11,7 +11,7 @@ export default async function Home() {
 
   return (
     <main>
-      <h1>Helix Study</h1>
+      <h1>Almaex</h1>
       <p className="status">
         {ready
           ? fr ? 'Serveur prêt.' : 'Server ready.'
@@ -19,8 +19,8 @@ export default async function Home() {
       </p>
       <p>
         {fr
-          ? 'Dans l’app Helix Study, choisissez « J’ai déjà un serveur » et saisissez cette adresse :'
-          : 'In the Helix Study app, choose “I already have a server” and enter this address:'}
+          ? 'Dans l’app Almaex, choisissez « J’ai déjà un serveur » et saisissez cette adresse :'
+          : 'In the Almaex app, choose “I already have a server” and enter this address:'}
       </p>
       <p>
         <code>{address}</code>

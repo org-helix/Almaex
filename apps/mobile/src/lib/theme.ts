@@ -125,6 +125,12 @@ export const light: Palette = {
   ink: { text: INK, accent: RED, blush: '#B07A6A', green: '#3E6B48', blue: '#2F5D8C' },
 };
 
+/**
+ * The brand colours themselves, for what keeps its look in both themes: the sunset's card,
+ * the dark horizon panels and their gradient (openhelix.dev's `--gradient-horizon`).
+ */
+export const brand = { ink: INK, rust: RUST, red: RED, blush: BLUSH, amber: AMBER, amberMuted: amber(0.7), amberLine: amber(0.15) };
+
 /** Font families, as loaded in app/_layout.tsx (one per weight: custom fonts can't be bolded). */
 export const fonts = {
   display: 'BricolageGrotesque-SemiBold',

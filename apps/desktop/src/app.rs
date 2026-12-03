@@ -22,6 +22,10 @@ pub struct Settings {
     /// None: follow the system's animation setting.
     pub motion: Option<bool>,
     pub notes_grid: bool,
+    /// The sunset behind the welcome and empty screens: opacity 0 → 1, blur in its pixels.
+    pub backdrop_opacity: f32,
+    pub backdrop_blur: f32,
+    pub tint: theme::Tint,
 }
 
 impl Default for Settings {
@@ -32,6 +36,9 @@ impl Default for Settings {
             dark: true,
             motion: None,
             notes_grid: false,
+            backdrop_opacity: 0.5,
+            backdrop_blur: 0.0,
+            tint: theme::Tint::Sunset,
         }
     }
 }
@@ -105,6 +112,8 @@ pub struct App {
     settings_page: settings::SettingsPage,
     toast: ToastSlot,
     frames: u32,
+    splash: crate::brand::Splash,
+    script: Option<crate::devscript::Script>,
 }
 
 impl App {
@@ -114,6 +123,7 @@ impl App {
             .and_then(|s| eframe::get_value(s, "settings"))
             .unwrap_or_default();
         i18n::set_lang(settings.lang);
+        theme::set_tint(&cc.egui_ctx, settings.tint);
         theme::install(&cc.egui_ctx, settings.dark);
         motion::set_enabled(
             &cc.egui_ctx,
@@ -154,6 +164,8 @@ impl App {
             settings_page: Default::default(),
             toast: None,
             frames: 0,
+            splash: Default::default(),
+            script: crate::devscript::Script::from_env(),
         }
     }
 
@@ -185,18 +197,65 @@ impl App {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.set_min_height(ui.available_height());
+                // The liquid goes under the entries; it is drawn once their hover is known.
+                let water = ui.painter().add(egui::Shape::Noop);
                 ui.add_space(4.0);
                 let mut active = None;
-                for section in [Section::Notes, Section::Planning, Section::Systems] {
-                    if let Some(rect) = self.nav_item(ui, section) {
-                        active = Some(rect);
+                let mut hovered = false;
+                for section in [
+                    Section::Notes,
+                    Section::Planning,
+                    Section::Systems,
+                    Section::Settings,
+                ] {
+                    if section == Section::Settings {
+                        let room = ui.available_height() - 44.0;
+                        ui.add_space(room.max(8.0));
                     }
+                    let (rect, hover) = self.nav_item(ui, section);
+                    active = rect.or(active);
+                    hovered |= hover;
+                    // Development: HELIX_HOVER shows the menu as if hovered.
+                    hovered |= std::env::var_os("HELIX_HOVER").is_some();
                 }
-                let room = ui.available_height() - 44.0;
-                ui.add_space(room.max(8.0));
-                if let Some(rect) = self.nav_item(ui, Section::Settings) {
-                    active = Some(rect);
-                }
+                // A little liquid rests at the bottom of the menu, and rises while an entry is hovered.
+                let panel = ui.min_rect().expand(12.0);
+                let rise = motion::fade(ui.ctx(), egui::Id::unique("nav-water"), hovered, 0.6);
+                let level = 0.05 + 0.13 * rise;
+                let t = if motion::enabled() {
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(33));
+                    ui.input(|i| i.time) as f32
+                } else {
+                    0.0
+                };
+                // Hovered, the water catches the light: lighter, with a bright crest, like the sunset.
+                let c = pal();
+                let deep = c.accent;
+                let lit = c.highlight;
+                let back = deep
+                    .gamma_multiply(0.1)
+                    .lerp_to_gamma(lit.gamma_multiply(0.2), rise);
+                let front = deep
+                    .gamma_multiply(0.2)
+                    .lerp_to_gamma(lit.gamma_multiply(0.32), rise);
+                let crest = lit.gamma_multiply(0.15 + 0.45 * rise);
+                let none = egui::Color32::TRANSPARENT;
+                ui.painter().set(
+                    water,
+                    egui::Shape::Vec(vec![
+                        crate::brand::liquid(
+                            panel,
+                            16.0,
+                            level + 0.012,
+                            t * 0.8 + 1.7,
+                            5.0,
+                            back,
+                            none,
+                        ),
+                        crate::brand::liquid(panel, 16.0, level, t, 5.0, front, crest),
+                    ]),
+                );
                 // The red mark glides to the open section.
                 if let Some(rect) = active {
                     let y = motion::glide(
@@ -218,11 +277,12 @@ impl App {
             });
     }
 
-    /// One entry of the side menu; its rect when it is the open section.
-    fn nav_item(&mut self, ui: &mut egui::Ui, section: Section) -> Option<egui::Rect> {
+    /// One entry of the side menu: its rect when it is the open section, and whether it is hovered.
+    fn nav_item(&mut self, ui: &mut egui::Ui, section: Section) -> (Option<egui::Rect>, bool) {
         let c = pal();
         let on = self.section == section;
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click());
+        let p = ui.painter();
         let fill = if on {
             c.selected
         } else if resp.hovered() {
@@ -230,7 +290,6 @@ impl App {
         } else {
             egui::Color32::TRANSPARENT
         };
-        let p = ui.painter();
         p.rect_filled(rect, CornerRadius::same(10), fill);
         let color = if on { c.text } else { c.muted };
         p.text(
@@ -251,11 +310,23 @@ impl App {
             self.section = section;
         }
         ui.add_space(4.0);
-        on.then_some(rect)
+        (on.then_some(rect), resp.hovered())
     }
 }
 
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        if let Some(script) = &mut self.script {
+            script.play(ctx, input);
+        }
+    }
+
+    fn on_exit(&mut self) {
+        if let Some(client) = &self.client {
+            self.notes.save_before_exit(client);
+        }
+    }
+
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, "settings", &self.settings);
     }
@@ -263,6 +334,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         i18n::set_lang(self.settings.lang);
+        crate::brand::set_backdrop(self.settings.backdrop_opacity, self.settings.backdrop_blur);
         self.dev_screenshot(&ctx);
 
         if let Stage::Starting(pending) = &self.stage {
@@ -317,6 +389,9 @@ impl eframe::App for App {
                 });
         });
         titlebar::resize_edges(ui, window);
+        let below_titlebar = ctx.content_rect().with_min_y(titlebar::HEIGHT);
+        let loading = matches!(self.stage, Stage::Starting(_));
+        self.splash.show(&ctx, below_titlebar, loading);
 
         if let Some((toast, _)) = &self.toast {
             match toast.show(&ctx) {
@@ -357,6 +432,14 @@ impl App {
                 Ok("settings") => Section::Settings,
                 _ => Section::Notes,
             };
+            // HELIX_TINT=2 shows the third colour theme.
+            if let Some(tint) = std::env::var("HELIX_TINT")
+                .ok()
+                .and_then(|t| t.parse::<usize>().ok())
+            {
+                self.settings.tint = theme::Tint::ALL[tint % theme::Tint::ALL.len()];
+                theme::set_tint(ctx, self.settings.tint);
+            }
         }
         let wait: u32 = std::env::var("HELIX_FRAMES")
             .ok()
@@ -440,6 +523,11 @@ impl App {
                     toast: &mut self.toast,
                     signed_out,
                 };
+                crate::focus::tick(ctx);
+                if self.section != Section::Notes {
+                    // A note being written keeps saving while another section is open.
+                    self.notes.autosave(ctx, &client);
+                }
                 match self.section {
                     Section::Notes => self.notes.show(ui, &mut env),
                     Section::Planning => self.planning.show(ui, &mut env),
