@@ -19,6 +19,7 @@ import { space, type } from '../../lib/theme';
 
 type Draft = { title: string; blocks: Block[] };
 const SAVE_DELAY_MS = 800;
+const CHECK_MS = 2000;
 
 /** A note, saved automatically shortly after each change (online-only for now). */
 export default function NoteScreen() {
@@ -37,6 +38,34 @@ export default function NoteScreen() {
       .catch((e) => setError(errorText(e, t)));
   }, [api, id, t]);
   useEffect(load, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Every 2 s, while nothing is waiting to be saved: has another device changed the note?
+  // shortcut: fetches the whole note each time, fine for text; a "changed since" route would
+  // spare big drawings.
+  const edited = useRef(0);
+  const draftRef = useRef(draft);
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
+  useEffect(() => {
+    const check = setInterval(() => {
+      if (!draftRef.current || unsaved.current || status !== 'saved' || AppState.currentState !== 'active') return;
+      const sent = Date.now();
+      api<Note>(`/api/notes/${id}`)
+        .then((note) => {
+          const local = draftRef.current;
+          // Changed here meanwhile: the local text wins, and is saved over it.
+          if (!local || unsaved.current || edited.current > sent) return;
+          const blocks = note.blocks.length ? note.blocks : [newBlock()];
+          if (note.title === local.title && blocksToMarkdown(blocks) === blocksToMarkdown(local.blocks)) return;
+          // Block ids are made anew on each save: keep ours where we can, so the field being
+          // edited keeps the keyboard.
+          setDraft({ title: note.title, blocks: blocks.map((b, i) => ({ ...b, id: local.blocks[i]?.id ?? b.id })) });
+        })
+        .catch(() => {});
+    }, CHECK_MS);
+    return () => clearInterval(check);
+  }, [api, id, status]);
 
   /** Sends the latest draft; saves run one after another, so the last one wins. */
   const flush = useCallback(() => {
@@ -73,6 +102,7 @@ export default function NoteScreen() {
   const update = (next: Draft) => {
     setDraft(next);
     unsaved.current = next;
+    edited.current = Date.now();
     setStatus('saving');
     clearTimeout(timer.current);
     timer.current = setTimeout(flush, SAVE_DELAY_MS);

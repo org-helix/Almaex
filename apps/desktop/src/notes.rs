@@ -39,6 +39,10 @@ struct Open {
     load: Load<Note>,
     /// When the last unsaved change was made.
     dirty_since: Option<f64>,
+    /// When the last local change was made, and when the last check for changes made
+    /// elsewhere (another device) was sent.
+    edited: f64,
+    checked: f64,
     saving: Action,
     failed: bool,
     canvas: Option<drawing::Canvas>,
@@ -130,6 +134,8 @@ impl Notes {
             segments: Vec::new(),
             load,
             dirty_since: None,
+            edited: f64::NEG_INFINITY,
+            checked: 0.0,
             saving: Action::default(),
             failed: false,
             canvas: None,
@@ -763,11 +769,40 @@ impl Notes {
             });
             return;
         };
+        let now = ctx.input(|i| i.time);
+        // The note as the server has it, unless it was changed here in the meantime (the
+        // local text wins, and is saved over it).
         if open.load.poll()
             && let Some(note) = &open.load.data
+            && open.dirty_since.is_none()
+            && !open.saving.busy()
+            && open.canvas.is_none()
+            && open.edited < open.checked
         {
-            open.title = note.title.clone();
-            open.segments = editor::segments(&note.blocks);
+            // Block ids are made anew on each save: the text is what's compared.
+            let segments = editor::segments(&note.blocks);
+            if note.title != open.title || segments != open.segments {
+                open.title = note.title.clone();
+                open.segments = segments;
+            }
+        }
+        // Every 2 s, while nothing is waiting to be saved: has another device changed it?
+        // shortcut: fetches the whole note each time, fine for text; a "changed since"
+        // route would spare big drawings.
+        if open.load.data.is_some()
+            && !open.load.loading()
+            && open.dirty_since.is_none()
+            && !open.saving.busy()
+            && open.canvas.is_none()
+            && ctx.input(|i| i.focused)
+        {
+            if now - open.checked >= 2.0 {
+                open.checked = now;
+                let c = env.client.clone();
+                let path = format!("/api/notes/{}", open.id);
+                open.load.start(api::spawn(&ctx, move || c.get(&path)));
+            }
+            ctx.request_repaint_after(std::time::Duration::from_millis(500));
         }
         if open.load.data.is_none() {
             ui::error(ui, &open.load.error);
@@ -776,7 +811,6 @@ impl Notes {
             }
             return;
         }
-        let now = ctx.input(|i| i.time);
         ui.horizontal(|ui| {
             // The note's typeface, for every note.
             let serif = &mut env.settings.note_serif;
@@ -844,6 +878,7 @@ impl Notes {
                         let changed = editor::show(ui, &mut open.segments, &mut open.canvas, serif);
                         if title.changed() || changed {
                             open.dirty_since = Some(now);
+                            open.edited = now;
                         }
                     });
             });
@@ -855,6 +890,7 @@ impl Notes {
             {
                 *json = serde_json::to_string(&d).unwrap_or_default();
                 open.dirty_since = Some(now);
+                open.edited = now;
             }
             open.canvas = None;
         }

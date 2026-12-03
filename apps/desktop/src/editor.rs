@@ -12,6 +12,7 @@ use crate::rules;
 use crate::theme::{self, pal};
 use eframe::egui::{self, Color32, FontFamily, FontId, TextFormat, text::LayoutJob, vec2};
 
+#[derive(PartialEq)]
 pub enum Segment {
     Text(String),
     /// The drawing's JSON, as stored in its block.
