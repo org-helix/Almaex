@@ -41,7 +41,7 @@ The desktop downloads are not code-signed yet: Windows SmartScreen asks to confi
 
 The app guides you through it (**Install my server**). The same in one click from here:
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Forg-helix%2Fhelix-study&root-directory=apps%2Fserver&project-name=helix-study&repository-name=helix-study&products=%5B%7B%22type%22%3A%22integration%22%2C%22protocol%22%3A%22storage%22%2C%22productSlug%22%3A%22neon%22%2C%22integrationSlug%22%3A%22neon%22%7D%5D)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Forg-helix%2FAlmaex&root-directory=apps%2Fserver&project-name=almaex&repository-name=almaex&products=%5B%7B%22type%22%3A%22integration%22%2C%22protocol%22%3A%22storage%22%2C%22productSlug%22%3A%22neon%22%2C%22integrationSlug%22%3A%22neon%22%7D%5D)
 
 Vercel copies this repository to your GitHub, adds a free Neon Postgres database and deploys `apps/server`. The database tables are created during the build. Then, in the app: **I already have a server**, paste the address (`…vercel.app`) and create your account.
 

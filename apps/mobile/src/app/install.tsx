@@ -15,8 +15,8 @@ const DEPLOY_URL =
   Object.entries({
     'repository-url': 'https://github.com/org-helix/Almaex',
     'root-directory': 'apps/server',
-    'project-name': 'helix-study',
-    'repository-name': 'helix-study',
+    'project-name': 'almaex',
+    'repository-name': 'almaex',
     products: JSON.stringify([{ type: 'integration', protocol: 'storage', productSlug: 'neon', integrationSlug: 'neon' }]),
   })
     // Not URLSearchParams: React Native's is incomplete.

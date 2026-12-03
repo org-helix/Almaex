@@ -11,7 +11,7 @@ use eframe::egui::{self, RichText, vec2};
 use serde_json::json;
 
 /// Vercel's clone flow: copies the repository, adds a Neon Postgres, deploys apps/server.
-const DEPLOY_URL: &str = "https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Forg-helix%2Fhelix-study&root-directory=apps%2Fserver&project-name=helix-study&repository-name=helix-study&products=%5B%7B%22type%22%3A%22integration%22%2C%22protocol%22%3A%22storage%22%2C%22productSlug%22%3A%22neon%22%2C%22integrationSlug%22%3A%22neon%22%7D%5D";
+const DEPLOY_URL: &str = "https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Forg-helix%2FAlmaex&root-directory=apps%2Fserver&project-name=almaex&repository-name=almaex&products=%5B%7B%22type%22%3A%22integration%22%2C%22protocol%22%3A%22storage%22%2C%22productSlug%22%3A%22neon%22%2C%22integrationSlug%22%3A%22neon%22%7D%5D";
 
 pub enum Outcome {
     SignedIn(String, Session),
