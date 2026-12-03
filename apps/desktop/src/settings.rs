@@ -163,6 +163,15 @@ impl SettingsPage {
                     theme::muted(format!("Almaex {} · GPL-3.0", env!("CARGO_PKG_VERSION")))
                         .size(12.0),
                 );
+                ui.add_space(8.0);
+                env.updates.settings_row(ui);
+                ui.checkbox(
+                    &mut env.settings.check_updates,
+                    tr(
+                        "Rechercher les mises à jour au lancement (GitHub)",
+                        "Check for updates at launch (GitHub)",
+                    ),
+                );
             });
         if self.refresh.is_none() && env.user.profile.is_none() {
             let c = env.client.clone();

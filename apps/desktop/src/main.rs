@@ -23,6 +23,7 @@ mod systems;
 mod theme;
 mod titlebar;
 mod ui;
+mod update;
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {

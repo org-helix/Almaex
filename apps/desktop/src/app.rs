@@ -26,6 +26,8 @@ pub struct Settings {
     pub backdrop_opacity: f32,
     pub backdrop_blur: f32,
     pub tint: theme::Tint,
+    /// Ask GitHub for a newer release at launch.
+    pub check_updates: bool,
 }
 
 impl Default for Settings {
@@ -39,6 +41,7 @@ impl Default for Settings {
             backdrop_opacity: 0.5,
             backdrop_blur: 0.0,
             tint: theme::Tint::Sunset,
+            check_updates: true,
         }
     }
 }
@@ -90,6 +93,7 @@ pub struct Env<'a> {
     pub settings: &'a mut Settings,
     pub toast: &'a mut ToastSlot,
     pub signed_out: &'a mut bool,
+    pub updates: &'a mut crate::update::Updater,
 }
 
 impl Env<'_> {
@@ -113,6 +117,7 @@ pub struct App {
     toast: ToastSlot,
     frames: u32,
     splash: crate::brand::Splash,
+    updates: crate::update::Updater,
     script: Option<crate::devscript::Script>,
 }
 
@@ -152,6 +157,12 @@ impl App {
                 Stage::Arrival(Box::new(Arrival::new(settings.server.clone()))),
             ),
         };
+        let mut updates = crate::update::Updater::default();
+        // Development builds stay off the network unless HELIX_UPDATE_FROM asks for a check.
+        let dev_quiet = cfg!(debug_assertions) && std::env::var_os("HELIX_UPDATE_FROM").is_none();
+        if settings.check_updates && !dev_quiet {
+            updates.check(&cc.egui_ctx);
+        }
         App {
             settings,
             client,
@@ -165,6 +176,7 @@ impl App {
             toast: None,
             frames: 0,
             splash: Default::default(),
+            updates,
             script: crate::devscript::Script::from_env(),
         }
     }
@@ -209,6 +221,7 @@ impl App {
                     Section::Settings,
                 ] {
                     if section == Section::Settings {
+                        self.updates.banner(ui);
                         let room = ui.available_height() - 44.0;
                         ui.add_space(room.max(8.0));
                     }
@@ -324,6 +337,10 @@ impl eframe::App for App {
     fn on_exit(&mut self) {
         if let Some(client) = &self.client {
             self.notes.save_before_exit(client);
+        }
+        // An update downloaded: its installer, or the new app, takes over from here.
+        if let Some(mut next) = self.updates.on_exit.take() {
+            let _ = next.spawn();
         }
     }
 
@@ -522,6 +539,7 @@ impl App {
                     settings: &mut self.settings,
                     toast: &mut self.toast,
                     signed_out,
+                    updates: &mut self.updates,
                 };
                 crate::focus::tick(ctx);
                 if self.section != Section::Notes {

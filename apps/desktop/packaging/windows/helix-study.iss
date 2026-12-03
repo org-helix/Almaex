@@ -76,3 +76,11 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\helix-study.exe"; Tasks: desk
 
 [Run]
 Filename: "{app}\helix-study.exe"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+; An update started from the app (/relaunch=1) opens it again once installed.
+Filename: "{app}\helix-study.exe"; Flags: nowait; Check: Relaunch
+
+[Code]
+function Relaunch: Boolean;
+begin
+  Result := ExpandConstant('{param:relaunch|0}') = '1';
+end;
