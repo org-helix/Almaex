@@ -27,11 +27,11 @@ A free study suite for Android, iOS, Windows, macOS and Linux: notes, planning a
 
 | System | File |
 |---|---|
-| Android 7+ | [`almaex-android.apk`](https://github.com/org-helix/helix-study/releases/latest/download/almaex-android.apk): open it on the phone and allow the install. |
+| Android 7+ | [`almaex-android.apk`](https://github.com/org-helix/Almaex/releases/latest/download/almaex-android.apk): open it on the phone and allow the install. |
 | iOS | Not published yet (it needs an Apple developer account). Run it from source with Expo Go, see [Development](#development). |
-| Windows 10 and 11 | [`almaex-windows-setup.exe`](https://github.com/org-helix/helix-study/releases/latest/download/almaex-windows-setup.exe): installs for your account, no administrator rights. |
-| macOS 11 or later | [`almaex-macos.dmg`](https://github.com/org-helix/helix-study/releases/latest/download/almaex-macos.dmg): drag Almaex to Applications. |
-| Linux (x86-64) | [`almaex-linux.AppImage`](https://github.com/org-helix/helix-study/releases/latest/download/almaex-linux.AppImage): `chmod +x`, then run it. |
+| Windows 10 and 11 | [`almaex-windows-setup.exe`](https://github.com/org-helix/Almaex/releases/latest/download/almaex-windows-setup.exe): installs for your account, no administrator rights. |
+| macOS 11 or later | [`almaex-macos.dmg`](https://github.com/org-helix/Almaex/releases/latest/download/almaex-macos.dmg): drag Almaex to Applications. |
+| Linux (x86-64) | [`almaex-linux.AppImage`](https://github.com/org-helix/Almaex/releases/latest/download/almaex-linux.AppImage): `chmod +x`, then run it. |
 
 The desktop downloads are not code-signed yet: Windows SmartScreen asks to confirm (**More info → Run anyway**), and macOS the first time (**System Settings → Privacy & Security → Open Anyway**).
 

@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 
-const LATEST: &str = "https://api.github.com/repos/org-helix/helix-study/releases/latest";
+const LATEST: &str = "https://api.github.com/repos/org-helix/Almaex/releases/latest";
 
 #[derive(Clone)]
 pub struct Release {

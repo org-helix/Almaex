@@ -13,7 +13,7 @@ import { space } from '../lib/theme';
 const DEPLOY_URL =
   'https://vercel.com/new/clone?' +
   Object.entries({
-    'repository-url': 'https://github.com/org-helix/helix-study',
+    'repository-url': 'https://github.com/org-helix/Almaex',
     'root-directory': 'apps/server',
     'project-name': 'helix-study',
     'repository-name': 'helix-study',
