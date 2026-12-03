@@ -3,7 +3,7 @@
     "name": "Almaex",
     "slug": "helix-study",
     "scheme": "helixstudy",
-    "version": "0.5.1",
+    "version": "0.5.2",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -14,7 +14,7 @@
     },
     "android": {
       "package": "dev.openhelix.study",
-      "versionCode": 6,
+      "versionCode": 7,
       "adaptiveIcon": {
         "backgroundColor": "#1E1914",
         "foregroundImage": "./assets/android-icon-foreground.png",
