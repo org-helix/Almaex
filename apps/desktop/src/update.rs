@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 
-const LATEST: &str = "https://api.github.com/repos/org-helix/Almaex/releases/latest";
+const LATEST: &str = "https://api.github.com/repos/org-helix/almaex/releases/latest";
 
 #[derive(Clone)]
 pub struct Release {
@@ -330,8 +330,8 @@ impl Updater {
                     }
                     if matches!(self.state, State::UpToDate) {
                         ui.label(theme::muted(tr(
-                            "Almaex est à jour.",
-                            "Almaex is up to date.",
+                            "almaex est à jour.",
+                            "almaex is up to date.",
                         )));
                     }
                 });
@@ -354,7 +354,7 @@ impl Updater {
         match &self.state {
             State::Available(r) => {
                 let r = r.clone();
-                ui.label(theme::title(format!("Almaex {}", r.version)).size(16.0));
+                ui.label(theme::title(format!("almaex {}", r.version)).size(16.0));
                 ui.add_space(6.0);
                 ui.horizontal_wrapped(|ui| {
                     let label = if r.asset.is_some() {

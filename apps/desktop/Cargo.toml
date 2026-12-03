@@ -2,8 +2,8 @@
 name = "helix-study"
 version = "0.5.2"
 edition = "2024"
-description = "Almaex for the desktop: notes, planning and study systems, on your own server."
-repository = "https://github.com/org-helix/Almaex"
+description = "almaex for the desktop: notes, planning and study systems, on your own server."
+repository = "https://github.com/org-helix/almaex"
 license = "GPL-3.0-only"
 
 [dependencies]

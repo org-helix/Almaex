@@ -8,22 +8,22 @@
 ; IT staff can install for every user of the machine with:  almaex-windows-setup.exe /ALLUSERS
 ; Silent install:  almaex-windows-setup.exe /VERYSILENT /SUPPRESSMSGBOXES
 
-#define AppName "Almaex"
+#define AppName "almaex"
 #define Exe "..\..\target\release\helix-study.exe"
 #ifndef AppVersion
   #define AppVersion GetStringFileInfo(Exe, "ProductVersion")
 #endif
 
 [Setup]
-; Never change AppId: it is how Windows recognises Almaex for updates and uninstall.
+; Never change AppId: it is how Windows recognises almaex for updates and uninstall.
 AppId={{FF4D5A7A-DCC2-43EF-AAFB-9CDC7B753F6E}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher=Helix
 AppPublisherURL=https://github.com/org-helix
-AppSupportURL=https://github.com/org-helix/Almaex/issues
-AppUpdatesURL=https://github.com/org-helix/Almaex/releases
+AppSupportURL=https://github.com/org-helix/almaex/issues
+AppUpdatesURL=https://github.com/org-helix/almaex/releases
 VersionInfoVersion={#AppVersion}
 VersionInfoProductName={#AppName}
 VersionInfoDescription={#AppName} setup

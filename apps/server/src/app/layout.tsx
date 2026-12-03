@@ -6,8 +6,8 @@ import './globals.css';
 const geist = Geist({ subsets: ['latin'] });
 
 export const metadata: Metadata = {
-  title: 'Almaex',
-  description: 'Your Almaex server.',
+  title: 'almaex',
+  description: 'Your almaex server.',
   robots: { index: false },
 };
 

@@ -1,7 +1,7 @@
 import type { BlockType } from '@helix-study/shared';
 
 const fr = {
-  appName: 'Almaex',
+  appName: 'almaex',
   cancel: 'Annuler',
   ok: 'OK',
   save: 'Enregistrer',
@@ -36,7 +36,7 @@ const fr = {
   connectTitle: 'Connexion au serveur',
   serverAddress: 'Adresse du serveur',
   serverPlaceholder: 'mon-serveur.vercel.app',
-  notHelix: 'Cette adresse ne répond pas comme un serveur Almaex.',
+  notHelix: 'Cette adresse ne répond pas comme un serveur almaex.',
   setupTitle: 'Créez votre compte',
   setupBody: 'Ce serveur est neuf : ce compte en sera le propriétaire.',
   loginTitle: 'Connectez-vous',
@@ -275,7 +275,7 @@ const fr = {
   editProfile: 'Modifier mon profil',
   signOut: 'Se déconnecter',
 
-  welcomeNoteTitle: 'Bienvenue dans Almaex',
+  welcomeNoteTitle: 'Bienvenue dans almaex',
   welcomeNote: (goals: string[]) =>
     [
       '# Bienvenue 👋',
@@ -293,7 +293,7 @@ const fr = {
 type Dict = typeof fr;
 
 const en: Dict = {
-  appName: 'Almaex',
+  appName: 'almaex',
   cancel: 'Cancel',
   ok: 'OK',
   save: 'Save',
@@ -328,7 +328,7 @@ const en: Dict = {
   connectTitle: 'Connect to the server',
   serverAddress: 'Server address',
   serverPlaceholder: 'my-server.vercel.app',
-  notHelix: 'This address doesn’t answer like an Almaex server.',
+  notHelix: 'This address doesn’t answer like an almaex server.',
   setupTitle: 'Create your account',
   setupBody: 'This server is new: this account will own it.',
   loginTitle: 'Sign in',
@@ -567,7 +567,7 @@ const en: Dict = {
   editProfile: 'Edit my profile',
   signOut: 'Sign out',
 
-  welcomeNoteTitle: 'Welcome to Almaex',
+  welcomeNoteTitle: 'Welcome to almaex',
   welcomeNote: (goals) =>
     [
       '# Welcome 👋',

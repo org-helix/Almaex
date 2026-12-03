@@ -160,7 +160,7 @@ impl SettingsPage {
                 }
                 ui.add_space(24.0);
                 ui.label(
-                    theme::muted(format!("Almaex {} · GPL-3.0", env!("CARGO_PKG_VERSION")))
+                    theme::muted(format!("almaex {} · GPL-3.0", env!("CARGO_PKG_VERSION")))
                         .size(12.0),
                 );
                 ui.add_space(8.0);

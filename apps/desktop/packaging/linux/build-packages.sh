@@ -30,14 +30,14 @@ cat > "$deb/DEBIAN/control" <<EOF
 Package: almaex
 Version: $version
 Architecture: amd64
-Maintainer: Helix contributors <https://github.com/org-helix/Almaex/issues>
+Maintainer: Helix contributors <https://github.com/org-helix/almaex/issues>
 Installed-Size: $(du -sk "$deb/usr" | cut -f1)
 Depends: $linked, $loaded
 Section: education
 Priority: optional
-Homepage: https://github.com/org-helix/Almaex
+Homepage: https://github.com/org-helix/almaex
 Description: $summary
- Almaex keeps your notes (Markdown, drawings), your planning (blocks,
+ almaex keeps your notes (Markdown, drawings), your planning (blocks,
  tasks, goals, calendars) and your study systems on a server of your own.
 EOF
 dpkg-deb --root-owner-group --build "$deb" dist/almaex-linux.deb
@@ -52,7 +52,7 @@ Version: $version
 Release: 1
 Summary: $summary
 License: GPL-3.0-only
-URL: https://github.com/org-helix/Almaex
+URL: https://github.com/org-helix/almaex
 # By shared library name, so the same package installs on Fedora and openSUSE alike.
 Requires: libdbus-1.so.3()(64bit), libEGL.so.1()(64bit), libfontconfig.so.1()(64bit)
 Requires: libxkbcommon.so.0()(64bit), libxkbcommon-x11.so.0()(64bit)
@@ -60,7 +60,7 @@ Requires: libwayland-client.so.0()(64bit), libwayland-egl.so.1()(64bit)
 Requires: libX11.so.6()(64bit), libX11-xcb.so.1()(64bit), libXcursor.so.1()(64bit), libXi.so.6()(64bit)
 
 %description
-Almaex keeps your notes (Markdown, drawings), your planning (blocks, tasks, goals,
+almaex keeps your notes (Markdown, drawings), your planning (blocks, tasks, goals,
 calendars) and your study systems on a server of your own.
 
 %install

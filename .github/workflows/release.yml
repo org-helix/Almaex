@@ -165,6 +165,6 @@ jobs:
             notes=(--generate-notes)
           fi
           gh release create "$GITHUB_REF_NAME" dist/* \
-            --title "Almaex $GITHUB_REF_NAME" \
+            --title "almaex $GITHUB_REF_NAME" \
             "${notes[@]}" \
             --verify-tag

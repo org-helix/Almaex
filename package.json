@@ -2,7 +2,7 @@
   "name": "helix-study",
   "private": true,
   "license": "GPL-3.0-only",
-  "repository": "github:org-helix/Almaex",
+  "repository": "github:org-helix/almaex",
   "workspaces": [
     "apps/*",
     "packages/*"

@@ -4,9 +4,9 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleName</key>
-  <string>Almaex</string>
+  <string>almaex</string>
   <key>CFBundleDisplayName</key>
-  <string>Almaex</string>
+  <string>almaex</string>
   <key>CFBundleIdentifier</key>
   <string>io.github.org-helix.helix-study</string>
   <key>CFBundleExecutable</key>

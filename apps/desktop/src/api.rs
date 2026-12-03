@@ -11,7 +11,7 @@ use std::time::Duration;
 pub enum ApiError {
     /// No answer: wrong address, no network, server down.
     Unreachable,
-    /// The server answered, but not like an Almaex server.
+    /// The server answered, but not like an almaex server.
     NotHelix,
     Status(u16, String),
 }
@@ -26,8 +26,8 @@ impl ApiError {
             )
             .into(),
             ApiError::NotHelix => tr(
-                "Cette adresse ne répond pas comme un serveur Almaex. Si c’est le vôtre, vérifiez que la protection Vercel (Deployment Protection) est désactivée.",
-                "This address doesn’t answer like an Almaex server. If it is yours, check that Vercel’s Deployment Protection is off.",
+                "Cette adresse ne répond pas comme un serveur almaex. Si c’est le vôtre, vérifiez que la protection Vercel (Deployment Protection) est désactivée.",
+                "This address doesn’t answer like an almaex server. If it is yours, check that Vercel’s Deployment Protection is off.",
             )
             .into(),
             ApiError::Status(401, _) => tr("E-mail ou mot de passe incorrect.", "Wrong email or password.").into(),
@@ -144,7 +144,7 @@ impl Client {
         self.call(Method::Delete, path, None)
     }
 
-    /// Checks that the address is an Almaex server; true when it still needs its owner.
+    /// Checks that the address is an almaex server; true when it still needs its owner.
     pub fn check(&self) -> Result<bool> {
         let health: crate::model::Health = self.get("/api/health")?;
         if health.app != "helix-study" {

@@ -32,6 +32,6 @@ lipo -info "$app/Contents/MacOS/helix-study"
 
 # Disk image: the app next to a shortcut to Applications, to drag it across.
 ln -s /Applications "$stage/Applications"
-hdiutil create -volname "Almaex $version" -srcfolder "$stage" -fs HFS+ -format UDZO -ov \
+hdiutil create -volname "almaex $version" -srcfolder "$stage" -fs HFS+ -format UDZO -ov \
   dist/almaex-macos.dmg
 echo "dist/almaex-macos.dmg"

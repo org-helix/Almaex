@@ -471,7 +471,7 @@ impl Arrival {
                 .map(|(_, fr, en)| tr(fr, en).to_owned())
                 .collect();
             let welcome = welcome_note(&goal_names);
-            let title = tr("Bienvenue dans Almaex", "Welcome to Almaex");
+            let title = tr("Bienvenue dans almaex", "Welcome to almaex");
             self.saving = Some(api::spawn(ui.ctx(), move || {
                 // Saved first, so a retry after a failed seeding can't create the folders twice.
                 let user: User = client.patch("/api/me", &json!({ "profile": profile }))?;

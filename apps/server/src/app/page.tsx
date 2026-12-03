@@ -11,7 +11,7 @@ export default async function Home() {
 
   return (
     <main>
-      <h1>Almaex</h1>
+      <h1>almaex</h1>
       <p className="status">
         {ready
           ? fr ? 'Serveur prêt.' : 'Server ready.'
@@ -19,8 +19,8 @@ export default async function Home() {
       </p>
       <p>
         {fr
-          ? 'Dans l’app Almaex, choisissez « J’ai déjà un serveur » et saisissez cette adresse :'
-          : 'In the Almaex app, choose “I already have a server” and enter this address:'}
+          ? 'Dans l’app almaex, choisissez « J’ai déjà un serveur » et saisissez cette adresse :'
+          : 'In the almaex app, choose “I already have a server” and enter this address:'}
       </p>
       <p>
         <code>{address}</code>

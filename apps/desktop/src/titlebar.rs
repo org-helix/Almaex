@@ -70,7 +70,7 @@ pub fn show(ui: &mut Ui, title: &str) {
             }
             ui.add(
                 egui::Label::new(
-                    RichText::new("Almaex")
+                    RichText::new("almaex")
                         .family(theme::display())
                         .size(19.0)
                         .color(c.text)
