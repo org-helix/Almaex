@@ -100,6 +100,7 @@ const fr = {
     code: 'Code',
     divider: 'Séparateur',
     drawing: 'Dessin',
+    image: 'Image',
   } satisfies Record<BlockType, string>,
 
   add: 'Ajouter',
@@ -392,6 +393,7 @@ const en: Dict = {
     code: 'Code',
     divider: 'Divider',
     drawing: 'Drawing',
+    image: 'Image',
   },
 
   add: 'Add',

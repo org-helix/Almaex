@@ -5,6 +5,7 @@ import {
   blocksToMarkdown,
   editText,
   inlineSpans,
+  noteLinks,
   markdownToBlocks,
   newBlock,
   setType,
@@ -139,6 +140,18 @@ describe('inlineSpans', () => {
   it('leaves unclosed markers alone', () => {
     expect(inlineSpans('2 * 3 = 6, **open')).toEqual([{ text: '2 * 3 = 6, **open' }]);
   });
+
+  it('styles [[links]] between notes', () => {
+    const text = 'voir [[Chapitre 2]] puis **fin**';
+    const spans = inlineSpans(text);
+    expect(spans.map((s) => s.text).join('')).toBe(text);
+    expect(spans.filter((s) => s.style === 'link').map((s) => s.text)).toEqual(['Chapitre 2']);
+  });
+
+  it('lists the notes a note links to, once each', () => {
+    const blocks = [newBlock('paragraph', '[[A]] et [[B]]'), newBlock('bullet', '[[A]]'), newBlock('code', '[[C]]')];
+    expect(noteLinks(blocks)).toEqual(['A', 'B']);
+  });
 });
 
 describe('Markdown', () => {
@@ -148,7 +161,7 @@ describe('Markdown', () => {
     const md = readFileSync(new URL('../fixtures/roundtrip.md', import.meta.url), 'utf8');
     expect(blocksToMarkdown(markdownToBlocks(md))).toBe(md);
     expect(markdownToBlocks(md).map((b) => b.type)).toEqual([
-      'h1', 'paragraph', 'h2', 'bullet', 'bullet', 'numbered', 'numbered', 'todo', 'todo', 'quote', 'code', 'divider', 'drawing', 'h3',
+      'h1', 'paragraph', 'h2', 'bullet', 'bullet', 'numbered', 'numbered', 'todo', 'todo', 'quote', 'code', 'divider', 'drawing', 'image', 'h3',
     ]);
   });
 

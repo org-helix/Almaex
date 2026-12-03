@@ -2,11 +2,13 @@
 //! their Markdown signs show only on the line being edited (dimmed there). List markers stay,
 //! dimmed; `- [ ]` boxes tick with a click or Ctrl+Enter. Ctrl+B, I, E, K, Shift+S and 0–3
 //! format the selection or the line (also in the right-click menu).
-//! Drawings split the note into segments: text, a drawing, text…
+//! Drawings and images split the note into segments: text, a drawing, text…
 //! Saving turns the text back into the blocks the mobile app edits (rules.rs).
 
+use crate::api::Client;
 use crate::drawing;
 use crate::i18n::tr;
+use crate::media;
 use crate::model::Block;
 use crate::rules;
 use crate::theme::{self, pal};
@@ -17,6 +19,8 @@ pub enum Segment {
     Text(String),
     /// The drawing's JSON, as stored in its block.
     Drawing(String),
+    /// The image's attachment id.
+    Image(String),
 }
 
 /// Text and drawings, from the note's blocks.
@@ -36,6 +40,9 @@ pub fn segments(blocks: &[Block]) -> Vec<Segment> {
         if b.kind == "drawing" {
             flush(&mut run, &mut out);
             out.push(Segment::Drawing(b.text.clone()));
+        } else if b.kind == "image" {
+            flush(&mut run, &mut out);
+            out.push(Segment::Image(b.text.clone()));
         } else {
             run.push(b.clone());
         }
@@ -51,19 +58,34 @@ pub fn blocks(segments: &[Segment]) -> Vec<Block> {
         .flat_map(|s| match s {
             Segment::Text(t) => rules::markdown_to_blocks(t),
             Segment::Drawing(json) => vec![rules::block("drawing", json)],
+            Segment::Image(id) => vec![rules::block("image", id)],
         })
         .collect()
 }
 
-/// Draws the segments; true when something changed.
+/// What happened in the editor this frame.
+#[derive(Default)]
+pub struct Output {
+    pub changed: bool,
+    /// The title of the [[link]] clicked, to open that note.
+    pub open: Option<String>,
+    /// "Insert an image" was chosen in text segment n: an image goes after it.
+    pub add_image_after: Option<usize>,
+}
+
+/// Draws the segments.
 pub fn show(
     ui: &mut egui::Ui,
     segments: &mut Vec<Segment>,
     canvas: &mut Option<drawing::Canvas>,
     serif: bool,
-) -> bool {
+    images: &mut media::Images,
+    client: &Client,
+) -> Output {
     apply_focus(ui);
     let mut changed = false;
+    let mut open = None;
+    let mut add_image_after = None;
     let mut remove = None;
     let mut add_drawing_after = None;
     // A note without drawings gets room to write; text around drawings takes what it needs.
@@ -118,6 +140,31 @@ pub fn show(
                 {
                     changed = true;
                 }
+                // A link opens its note, except on the line being edited (Ctrl: always).
+                let ctrl = ui.input(|i| i.modifiers.command);
+                let follows = |at: usize| {
+                    let line = line_of(text, at);
+                    (ctrl || !active.is_some_and(|(a, b)| (a..=b).contains(&line)))
+                        .then(|| link_at(text, at))
+                        .flatten()
+                };
+                if output.response.clicked()
+                    && let Some(at) = cursor
+                {
+                    open = open.or(follows(at));
+                }
+                if let Some(pos) = output.response.hover_pos()
+                    && follows(
+                        output
+                            .galley
+                            .cursor_from_pos(pos - output.galley_pos)
+                            .index
+                            .0,
+                    )
+                    .is_some()
+                {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
                 let mut menu_action = None;
                 output.response.context_menu(|ui| {
                     for (action, label, keys) in MENU {
@@ -137,6 +184,13 @@ pub fn show(
                         add_drawing_after = Some(i);
                         ui.close();
                     }
+                    if ui
+                        .button(tr("Insérer une image…", "Insert an image…"))
+                        .clicked()
+                    {
+                        add_image_after = Some(i);
+                        ui.close();
+                    }
                 });
                 if let Some(action) = menu_action {
                     changed |= apply(ui.ctx(), id, text, action);
@@ -152,6 +206,17 @@ pub fn show(
                 resp.context_menu(|ui| {
                     if ui
                         .button(tr("Supprimer le dessin", "Delete the drawing"))
+                        .clicked()
+                    {
+                        remove = Some(i);
+                        ui.close();
+                    }
+                });
+            }
+            Segment::Image(id) => {
+                images.show(ui, client, id).context_menu(|ui| {
+                    if ui
+                        .button(tr("Supprimer l’image", "Delete the image"))
                         .clicked()
                     {
                         remove = Some(i);
@@ -187,7 +252,26 @@ pub fn show(
         *canvas = Some(drawing::Canvas::open(i + 1, d));
         changed = true;
     }
-    changed
+    Output {
+        changed,
+        open,
+        add_image_after,
+    }
+}
+
+/// The title of the [[link]] at char `at`, if there is one (its brackets included).
+fn link_at(text: &str, at: usize) -> Option<String> {
+    let (start, end) = line_at(text, at);
+    let line: String = text.chars().skip(start).take(end - start).collect();
+    let mut pos = start;
+    for (span, style) in inline_spans(&line) {
+        let n = span.chars().count();
+        if style == Inline::Link && (pos - 2..=pos + n + 2).contains(&at) {
+            return Some(span.trim().to_owned()).filter(|t| !t.is_empty());
+        }
+        pos += n;
+    }
+    None
 }
 
 /// Puts the caret in text segment `i` at char `at`, on the next frame: a click elsewhere
@@ -216,6 +300,14 @@ fn apply_focus(ui: &egui::Ui) {
         .set_char_range(Some(egui::text::CCursorRange::one(at)));
     state.store(ui.ctx(), id);
     ui.memory_mut(|m| m.request_focus(id));
+}
+
+/// Image `id` after text segment `after`, with text to write in after it.
+pub fn insert_image(segments: &mut Vec<Segment>, after: usize, id: String) {
+    let at = (after + 1).min(segments.len());
+    segments.insert(at, Segment::Image(id));
+    segments.insert(at + 1, Segment::Text(String::new()));
+    merge_texts(segments);
 }
 
 /// Two text segments in a row (after a drawing is deleted) become one.
@@ -428,6 +520,10 @@ pub fn format_markdown(text: &str, active: Option<(usize, usize)>, serif: bool) 
                     format.background = c.fill;
                 }
                 Inline::Strike => format.strikethrough = egui::Stroke::new(1.0, color),
+                Inline::Link => {
+                    format.color = c.link;
+                    format.underline = egui::Stroke::new(1.0, c.link);
+                }
             }
             job.append(span, 0.0, format);
         }
@@ -609,9 +705,11 @@ pub enum Inline {
     Italic,
     Code,
     Strike,
+    /// `[[Title]]`: a link to another note.
+    Link,
 }
 
-/// `inlineSpans` of the shared package: **bold**, *italic* / _italic_, `code`, ~~strike~~,
+/// `inlineSpans` of the shared package: **bold**, *italic* / _italic_, `code`, ~~strike~~, [[link]],
 /// with the markers kept as their own spans so the spans join back to the text.
 pub fn inline_spans(text: &str) -> Vec<(&str, Inline)> {
     let mut out = Vec::new();
@@ -620,17 +718,19 @@ pub fn inline_spans(text: &str) -> Vec<(&str, Inline)> {
     let bytes = text.as_bytes();
     while i < bytes.len() {
         let rest = &text[i..];
+        // Opening and closing signs have the same length.
         let found = [
-            ("**", Inline::Bold),
-            ("~~", Inline::Strike),
-            ("`", Inline::Code),
-            ("*", Inline::Italic),
-            ("_", Inline::Italic),
+            ("**", "**", Inline::Bold),
+            ("~~", "~~", Inline::Strike),
+            ("`", "`", Inline::Code),
+            ("*", "*", Inline::Italic),
+            ("_", "_", Inline::Italic),
+            ("[[", "]]", Inline::Link),
         ]
         .into_iter()
-        .find_map(|(m, style)| {
+        .find_map(|(m, end, style)| {
             let inner = rest.strip_prefix(m)?;
-            let close = inner.find(m)?;
+            let close = inner.find(end)?;
             let content = &inner[..close];
             let ok = !content.is_empty()
                 && match style {
@@ -640,6 +740,7 @@ pub fn inline_spans(text: &str) -> Vec<(&str, Inline)> {
                     Inline::Bold => !content.contains('*'),
                     Inline::Strike => !content.contains('~'),
                     Inline::Code => !content.contains('`'),
+                    Inline::Link => !content.contains(['[', ']']),
                     _ => true,
                 };
             ok.then_some((m.len(), close, style))
@@ -670,7 +771,7 @@ mod tests {
 
     #[test]
     fn spans_join_back_to_the_text() {
-        let text = "a **b** *c* `d` ~~e~~ _f_ 2 * 3, **open";
+        let text = "a **b** *c* `d` ~~e~~ _f_ [[g h]] 2 * 3, **open [[x";
         let spans = inline_spans(text);
         assert_eq!(spans.iter().map(|(s, _)| *s).collect::<String>(), text);
         let styled: Vec<_> = spans
@@ -684,7 +785,8 @@ mod tests {
                 &("c", Inline::Italic),
                 &("d", Inline::Code),
                 &("e", Inline::Strike),
-                &("f", Inline::Italic)
+                &("f", Inline::Italic),
+                &("g h", Inline::Link)
             ]
         );
     }
@@ -738,6 +840,14 @@ mod tests {
     }
 
     #[test]
+    fn finds_the_link_under_the_caret() {
+        let t = "a\nvoir [[Chapitre 2]] ici";
+        assert_eq!(link_at(t, 9).as_deref(), Some("Chapitre 2"));
+        assert_eq!(link_at(t, 3), None);
+        assert_eq!(link_at(t, 0), None);
+    }
+
+    #[test]
     fn ticks_boxes() {
         let mut t = "a\n- [ ] lire\nb".to_owned();
         assert!(on_box(&t, 4));
@@ -764,6 +874,23 @@ mod tests {
                 .map(|b| b.kind.as_str())
                 .collect::<Vec<_>>(),
             ["h1", "drawing", "paragraph"]
+        );
+    }
+
+    #[test]
+    fn keeps_images_between_text() {
+        let blocks = rules::markdown_to_blocks("a\n\n![](attachment:0b8f-12)\n\nb");
+        let mut segs = segments(&blocks);
+        assert!(
+            matches!(&segs[..], [Segment::Text(_), Segment::Image(id), Segment::Text(_)] if id == "0b8f-12")
+        );
+        insert_image(&mut segs, 2, "ff".into());
+        assert_eq!(
+            self::blocks(&segs)
+                .iter()
+                .map(|b| b.kind.as_str())
+                .collect::<Vec<_>>(),
+            ["paragraph", "image", "paragraph", "image"]
         );
     }
 }

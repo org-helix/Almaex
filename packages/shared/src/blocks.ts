@@ -17,6 +17,7 @@ export const blockTypes = [
   'code',
   'divider',
   'drawing',
+  'image',
 ] as const;
 export type BlockType = (typeof blockTypes)[number];
 
@@ -168,7 +169,7 @@ export function backspaceAtStart(blocks: Block[], index: number): Edit {
     return { blocks: next, focus: index - 1, cursor: 0 };
   }
   // A drawing is never merged into, nor deleted by Backspace: it is deleted on purpose.
-  if (prev.type === 'drawing') return { blocks, focus: index, cursor: 0 };
+  if (prev.type === 'drawing' || prev.type === 'image') return { blocks, focus: index, cursor: 0 };
   next.splice(index - 1, 2, { ...prev, text: prev.text + block.text });
   return { blocks: next, focus: index - 1, cursor: prev.text.length };
 }
@@ -218,6 +219,8 @@ export const slashKeywords: Record<BlockType, string[]> = {
   code: ['code'],
   divider: ['separateur', 'divider', 'ligne', 'line'],
   drawing: ['dessin', 'drawing', 'croquis', 'sketch', 'schema'],
+  // Images come from a file, not from the `/` menu.
+  image: [],
 };
 
 const fold = (s: string) =>
@@ -233,14 +236,14 @@ export function slashMatches(query: string): BlockType[] {
 
 // ── Inline formatting ────────────────────────────────────────────────────────
 
-export type InlineStyle = 'bold' | 'italic' | 'code' | 'strike' | 'mark';
+export type InlineStyle = 'bold' | 'italic' | 'code' | 'strike' | 'link' | 'mark';
 export interface Span {
   text: string;
   style?: InlineStyle;
 }
 
-const inline = /(\*\*)([^*]+)\*\*|(~~)([^~]+)~~|(`)([^`]+)`|(\*|_)([^*_\s][^*_]*)\7/g;
-const inlineStyle: Record<string, InlineStyle> = { '**': 'bold', '~~': 'strike', '`': 'code', '*': 'italic', _: 'italic' };
+const inline = /(\*\*)([^*]+)\*\*|(~~)([^~]+)~~|(`)([^`]+)`|(\*|_)([^*_\s][^*_]*)\7|(\[\[)([^\[\]]+)\]\]/g;
+const inlineStyle: Record<string, InlineStyle> = { '**': 'bold', '~~': 'strike', '`': 'code', '*': 'italic', _: 'italic', '[[': 'link' };
 
 /**
  * Splits text into styled spans for display while editing. The markers stay, as `mark`
@@ -250,20 +253,30 @@ export function inlineSpans(text: string): Span[] {
   const spans: Span[] = [];
   let last = 0;
   for (const m of text.matchAll(inline)) {
-    const marker = m[1] ?? m[3] ?? m[5] ?? m[7]!;
-    const inner = m[2] ?? m[4] ?? m[6] ?? m[8]!;
+    const marker = m[1] ?? m[3] ?? m[5] ?? m[7] ?? m[9]!;
+    const inner = m[2] ?? m[4] ?? m[6] ?? m[8] ?? m[10]!;
+    const close = marker === '[[' ? ']]' : marker;
     if (m.index > last) spans.push({ text: text.slice(last, m.index) });
-    spans.push({ text: marker, style: 'mark' }, { text: inner, style: inlineStyle[marker] }, { text: marker, style: 'mark' });
+    spans.push({ text: marker, style: 'mark' }, { text: inner, style: inlineStyle[marker] }, { text: close, style: 'mark' });
     last = m.index + m[0].length;
   }
   if (last < text.length) spans.push({ text: text.slice(last) });
   return spans;
 }
 
+/** The titles a note links to with [[Title]], once each, in order. */
+export function noteLinks(blocks: Block[]): string[] {
+  const titles = blocks
+    .filter((b) => b.type !== 'code' && b.type !== 'drawing' && b.type !== 'image')
+    .flatMap((b) => inlineSpans(b.text).filter((s) => s.style === 'link').map((s) => s.text.trim()))
+    .filter(Boolean);
+  return [...new Set(titles)];
+}
+
 /** The start of a note's text, without Markdown, for cards and lists. Drawings and code are left out. */
 export function notePreview(blocks: Block[], max = 160): string {
   const text = blocks
-    .filter((b) => b.type !== 'drawing' && b.type !== 'divider' && b.type !== 'code')
+    .filter((b) => b.type !== 'drawing' && b.type !== 'image' && b.type !== 'divider' && b.type !== 'code')
     .map((b) => inlineSpans(b.text).filter((s) => s.style !== 'mark').map((s) => s.text).join(''))
     .join(' ')
     .replace(/\s+/g, ' ')
@@ -285,6 +298,7 @@ const prefix: Record<BlockType, string> = {
   code: '',
   divider: '',
   drawing: '',
+  image: '',
 };
 
 export function blocksToMarkdown(blocks: Block[]): string {
@@ -298,6 +312,7 @@ export function blocksToMarkdown(blocks: Block[]): string {
     if (block.type === 'code') out += '```\n' + block.text + '\n```';
     else if (block.type === 'drawing') out += '```helix-drawing\n' + block.text + '\n```';
     else if (block.type === 'divider') out += '---';
+    else if (block.type === 'image') out += `![](attachment:${block.text})`;
     else if (block.type === 'numbered') out += `${number}. ${block.text}`;
     else if (block.type === 'todo') out += `- [${block.checked ? 'x' : ' '}] ${block.text}`;
     else out += prefix[block.type] + block.text;
@@ -319,6 +334,11 @@ export function markdownToBlocks(markdown: string): Block[] {
       continue;
     }
     if (line.trim() === '') continue;
+    const image = /^!\[\]\(attachment:([0-9a-f-]+)\)$/.exec(line.trim());
+    if (image) {
+      blocks.push(newBlock('image', image[1]!));
+      continue;
+    }
     // GitHub task lists: "- [ ] task".
     const task = /^\s*[-*+] \[([ xX])\] (.*)$/.exec(line);
     if (task) {

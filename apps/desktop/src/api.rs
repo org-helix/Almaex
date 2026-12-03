@@ -115,20 +115,37 @@ impl Client {
             (Method::Patch, b) => with_auth(self.agent.patch(&url), &auth)
                 .send_json(b.unwrap_or(&Value::Object(Default::default()))),
         };
-        let mut response = response.map_err(|_| ApiError::Unreachable)?;
-        let status = response.status().as_u16();
-        let text = response
-            .body_mut()
-            .read_to_string()
+        read_json(response)
+    }
+
+    /// Sends `bytes` as the body (an image), with their type; the answer is JSON.
+    pub fn upload<T: DeserializeOwned>(&self, path: &str, mime: &str, bytes: &[u8]) -> Result<T> {
+        let url = format!("{}{}", self.server, path);
+        let auth = self.token.as_ref().map(|t| format!("Bearer {t}"));
+        read_json(
+            with_auth(self.agent.post(&url), &auth)
+                .header("content-type", mime)
+                .send(bytes),
+        )
+    }
+
+    /// The body as bytes (an image).
+    pub fn get_bytes(&self, path: &str) -> Result<Vec<u8>> {
+        let url = format!("{}{}", self.server, path);
+        let auth = self.token.as_ref().map(|t| format!("Bearer {t}"));
+        let mut response = with_auth(self.agent.get(&url), &auth)
+            .call()
             .map_err(|_| ApiError::Unreachable)?;
+        let status = response.status().as_u16();
         if !(200..300).contains(&status) {
-            let message = serde_json::from_str::<Value>(&text)
-                .ok()
-                .and_then(|v| v.get("error")?.as_str().map(str::to_owned))
-                .unwrap_or_else(|| format!("HTTP {status}"));
-            return Err(ApiError::Status(status, message));
+            return Err(ApiError::Status(status, format!("HTTP {status}")));
         }
-        serde_json::from_str(&text).map_err(|_| ApiError::NotHelix)
+        response
+            .body_mut()
+            .with_config()
+            .limit(32 * 1024 * 1024)
+            .read_to_vec()
+            .map_err(|_| ApiError::Unreachable)
     }
 
     pub fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T> {
@@ -152,6 +169,39 @@ impl Client {
         }
         Ok(health.needs_setup)
     }
+}
+
+/// The JSON of an answer, or the server's error message.
+fn read_json<T: DeserializeOwned>(
+    response: std::result::Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+) -> Result<T> {
+    let mut response = response.map_err(|_| ApiError::Unreachable)?;
+    let status = response.status().as_u16();
+    let text = response
+        .body_mut()
+        .read_to_string()
+        .map_err(|_| ApiError::Unreachable)?;
+    if !(200..300).contains(&status) {
+        let message = serde_json::from_str::<Value>(&text)
+            .ok()
+            .and_then(|v| v.get("error")?.as_str().map(str::to_owned))
+            .unwrap_or_else(|| format!("HTTP {status}"));
+        return Err(ApiError::Status(status, message));
+    }
+    serde_json::from_str(&text).map_err(|_| ApiError::NotHelix)
+}
+
+/// Percent-encodes a query value (RFC 3339 instants carry `+` and `:`, titles anything).
+pub fn encode(s: &str) -> String {
+    s.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
 }
 
 fn with_auth<B>(req: ureq::RequestBuilder<B>, auth: &Option<String>) -> ureq::RequestBuilder<B> {

@@ -7,6 +7,7 @@ use crate::app::Env;
 use crate::drawing;
 use crate::editor::{self, Segment};
 use crate::i18n::tr;
+use crate::media;
 use crate::model::{Folder, FolderContent, Note, NoteSummary, TrashedNote};
 use crate::rules;
 use crate::tf;
@@ -46,6 +47,8 @@ struct Open {
     saving: Action,
     failed: bool,
     canvas: Option<drawing::Canvas>,
+    /// An image being chosen and sent, to go after text segment n (None: the choice was cancelled).
+    adding_image: Option<(usize, Pending<Option<String>>)>,
 }
 
 pub struct Notes {
@@ -60,6 +63,11 @@ pub struct Notes {
     created: Option<Pending<Note>>,
     prompt: Option<(Prompt, String)>,
     confirm: Option<(String, Work)>,
+    /// A [[link]] clicked: its title, and the note it names once found.
+    following: Option<(String, Pending<Value>)>,
+    images: media::Images,
+    /// Where the three columns were last drawn, to drop a column dragged onto another.
+    column_rects: [egui::Rect; 3],
 }
 
 impl Default for Notes {
@@ -76,6 +84,9 @@ impl Default for Notes {
             created: None,
             prompt: None,
             confirm: None,
+            following: None,
+            images: media::Images::default(),
+            column_rects: [egui::Rect::NOTHING; 3],
         }
     }
 }
@@ -119,7 +130,7 @@ impl Notes {
         self.action.start(api::spawn(ctx, move || work(&c)));
     }
 
-    fn open_note(&mut self, ctx: &egui::Context, client: &Client, id: &str) {
+    pub fn open_note(&mut self, ctx: &egui::Context, client: &Client, id: &str) {
         if self.open.as_ref().is_some_and(|o| o.id == id) {
             return;
         }
@@ -139,6 +150,7 @@ impl Notes {
             saving: Action::default(),
             failed: false,
             canvas: None,
+            adding_image: None,
         });
     }
 
@@ -192,6 +204,21 @@ impl Notes {
             self.open_note(&ctx, &client, &note.id);
         }
         self.autosave(&ctx, &client);
+        if let Some((title, pending)) = &self.following
+            && let Some(result) = pending.poll()
+        {
+            let title = title.clone();
+            self.following = None;
+            match result.map(|v| v["id"].as_str().map(str::to_owned)) {
+                Ok(Some(id)) => self.open_note(&ctx, &client, &id),
+                Ok(None) | Err(api::ApiError::Status(404, _)) => env.toast(
+                    &ctx,
+                    tf!("Aucune note « {} »", "No note titled “{}”", title),
+                    None,
+                ),
+                Err(e) => env.toast(&ctx, e.message(), None),
+            }
+        }
 
         crate::brand::section_hero(
             ui,
@@ -204,15 +231,98 @@ impl Notes {
                 crate::brand::Card::Hidden
             },
         );
+        // The columns in the user's order; drag a gap to resize them, a grip to move one.
         let height = ui.available_height();
+        let order = env.settings.notes_order;
+        let mut widths = env.settings.notes_widths;
+        let mut swap = None;
         ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = 12.0;
-            column(ui, 220.0, height, |ui| self.places(ui, env));
-            column(ui, 300.0, height, |ui| self.list(ui, env));
-            let rest = ui.available_width();
-            column(ui, rest, height, |ui| self.editor(ui, env));
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let total = ui.available_width() - 24.0;
+            let fixed: f32 = order
+                .iter()
+                .filter(|&&p| p != 2)
+                .map(|&p| widths[p as usize])
+                .sum();
+            // A narrow window narrows the folders and the list; the note keeps room to write.
+            let k = ((total - 320.0) / fixed).clamp(0.4, 1.0);
+            for (slot, &pane) in order.iter().enumerate() {
+                let width = if pane == 2 {
+                    (total - fixed * k).max(200.0)
+                } else {
+                    widths[pane as usize] * k
+                };
+                let (rect, grip) = column(ui, width, height, pane, |ui| match pane {
+                    0 => self.places(ui, env),
+                    1 => self.list(ui, env),
+                    _ => self.editor(ui, env),
+                });
+                if let Some(to) = self.drag_column(&grip, slot, pane) {
+                    swap = Some((slot, to));
+                }
+                self.column_rects[slot] = rect;
+                if let Some(&next) = order.get(slot + 1) {
+                    let delta = ui::splitter(ui, height) / k;
+                    // The folders or the list next to the gap change; the note takes the rest.
+                    if pane != 2 {
+                        widths[pane as usize] += delta;
+                    } else {
+                        widths[next as usize] -= delta;
+                    }
+                }
+            }
         });
+        env.settings.notes_widths = [widths[0].clamp(160.0, 420.0), widths[1].clamp(220.0, 520.0)];
+        if let Some((a, b)) = swap {
+            env.settings.notes_order.swap(a, b);
+        }
         self.dialogs(&ctx, &client);
+    }
+
+    /// A column's grip being dragged: its name follows the pointer and the column under it
+    /// lights up; dropped there, the slot to swap with.
+    fn drag_column(&self, grip: &egui::Response, slot: usize, pane: u8) -> Option<usize> {
+        let ctx = &grip.ctx;
+        let target = ctx.pointer_latest_pos().and_then(|pos| {
+            self.column_rects
+                .iter()
+                .position(|r| r.contains(pos))
+                .filter(|&s| s != slot)
+        });
+        if grip.dragged() {
+            ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+            if let Some(t) = target {
+                ctx.layer_painter(egui::LayerId::new(
+                    egui::Order::Foreground,
+                    egui::Id::unique("column-drop"),
+                ))
+                .rect(
+                    self.column_rects[t].shrink(2.0),
+                    CornerRadius::same(16),
+                    pal().accent.gamma_multiply(0.08),
+                    egui::Stroke::new(1.5, pal().accent),
+                    egui::StrokeKind::Inside,
+                );
+            }
+            if let Some(pos) = ctx.pointer_interact_pos() {
+                egui::Area::new(egui::Id::unique("column-drag"))
+                    .order(egui::Order::Tooltip)
+                    .fixed_pos(pos + vec2(12.0, 8.0))
+                    .interactable(false)
+                    .show(ctx, |ui| {
+                        egui::Frame::new()
+                            .fill(pal().selected)
+                            .corner_radius(CornerRadius::same(8))
+                            .inner_margin(Margin::symmetric(10, 6))
+                            .show(ui, |ui| {
+                                ui.label(RichText::new(pane_name(pane)).color(pal().text))
+                            });
+                    });
+            }
+        } else if grip.hovered() {
+            ctx.set_cursor_icon(egui::CursorIcon::Grab);
+        }
+        grip.drag_stopped().then_some(target).flatten()
     }
 
     /// Saves the open note 0.8 s after its last change; runs on every frame, whatever the
@@ -628,6 +738,13 @@ impl Notes {
                 self.export(&client, &note.id);
                 ui.close();
             }
+            if ui
+                .button(tr("Exporter en PDF…", "Export as PDF…"))
+                .clicked()
+            {
+                self.export_pdf(&ctx, &client, &note.id);
+                ui.close();
+            }
             ui.separator();
             if ui.button(tr("Supprimer", "Delete")).clicked() {
                 let id = note.id.clone();
@@ -676,6 +793,36 @@ impl Notes {
                 format!("# {}\n\n", note.title)
             };
             let _ = std::fs::write(path, title + &rules::blocks_to_markdown(&note.blocks));
+        });
+    }
+
+    /// Saves the note as a PDF, with its images and drawings, chosen with the system's dialog.
+    fn export_pdf(&mut self, ctx: &egui::Context, client: &Client, id: &str) {
+        let id = id.to_owned();
+        self.run(ctx, client, move |c| {
+            let note: Note = c.get(&format!("/api/notes/{id}"))?;
+            let name = if note.title.trim().is_empty() {
+                "note".to_owned()
+            } else {
+                note.title.replace(['/', '\\', ':'], "-")
+            };
+            let Some(path) = rfd::FileDialog::new()
+                .set_file_name(format!("{name}.pdf"))
+                .add_filter("PDF", &["pdf"])
+                .save_file()
+            else {
+                return Ok(Value::Null);
+            };
+            let pdf = crate::pdf::render(&note.title, &note.blocks, |b| match b.kind.as_str() {
+                "image" => c
+                    .get_bytes(&format!("/api/attachments/{}", b.text))
+                    .ok()
+                    .and_then(|bytes| media::paper_picture(&bytes)),
+                _ => media::drawing_picture(&drawing::parse(&b.text), 1600),
+            })
+            .map_err(|e| api::ApiError::Status(0, e))?;
+            std::fs::write(path, pdf).map_err(|e| api::ApiError::Status(0, e.to_string()))?;
+            Ok(Value::Null)
         });
     }
 
@@ -840,6 +987,7 @@ impl Notes {
         });
         ui.add_space(4.0);
         let serif = env.settings.note_serif;
+        let mut link = None;
         // The page: a panel set off from the canvas, the text at a reading width inside.
         egui::Frame::new()
             .fill(pal().panel)
@@ -875,8 +1023,25 @@ impl Notes {
                             editor::focus(ui, i, 0);
                         }
                         ui.add_space(8.0);
-                        let changed = editor::show(ui, &mut open.segments, &mut open.canvas, serif);
-                        if title.changed() || changed {
+                        let out = editor::show(
+                            ui,
+                            &mut open.segments,
+                            &mut open.canvas,
+                            serif,
+                            &mut self.images,
+                            env.client,
+                        );
+                        link = out.open;
+                        if let Some(after) = out.add_image_after
+                            && open.adding_image.is_none()
+                        {
+                            open.adding_image =
+                                Some((after, pick_image(&ctx, env.client, &open.id)));
+                        }
+                        if open.adding_image.is_some() {
+                            media::sending(ui);
+                        }
+                        if title.changed() || out.changed {
                             open.dirty_since = Some(now);
                             open.edited = now;
                         }
@@ -894,6 +1059,31 @@ impl Notes {
             }
             open.canvas = None;
         }
+        if let Some((after, pending)) = &open.adding_image
+            && let Some(result) = pending.poll()
+        {
+            let after = *after;
+            open.adding_image = None;
+            match result {
+                Ok(Some(id)) => {
+                    editor::insert_image(&mut open.segments, after, id);
+                    open.dirty_since = Some(now);
+                    open.edited = now;
+                }
+                Ok(None) => {}
+                Err(e) => env.toast(&ctx, e.message(), None),
+            }
+        }
+        if let Some(title) = link {
+            self.follow_link(&ctx, env.client, title);
+        }
+    }
+
+    /// Opens the note a [[link]] names (found by the server, by its title).
+    fn follow_link(&mut self, ctx: &egui::Context, client: &Client, title: String) {
+        let c = client.clone();
+        let path = format!("/api/notes/by-title?title={}", api::encode(&title));
+        self.following = Some((title, api::spawn(ctx, move || c.get(&path))));
     }
 
     // ── Dialogs ─────────────────────────────────────────────────────────────
@@ -1009,18 +1199,76 @@ fn drag_note(resp: &egui::Response, note: &NoteSummary, title: &str) {
     }
 }
 
-fn column(ui: &mut egui::Ui, width: f32, height: f32, add: impl FnOnce(&mut egui::Ui)) {
-    ui.allocate_ui_with_layout(
+/// Asks for an image file and sends it (scaled down first if it is a big photo); its
+/// attachment id, or None when no file was chosen.
+fn pick_image(ctx: &egui::Context, client: &Client, note_id: &str) -> Pending<Option<String>> {
+    let c = client.clone();
+    let note_id = note_id.to_owned();
+    api::spawn(ctx, move || {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("Image", &["png", "jpg", "jpeg", "svg"])
+            .pick_file()
+        else {
+            return Ok(None);
+        };
+        let (bytes, mime) = media::prepare(&path).map_err(|e| api::ApiError::Status(0, e))?;
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("image");
+        let query = format!(
+            "/api/attachments?noteId={note_id}&filename={}",
+            api::encode(name)
+        );
+        let attachment: Value = c.upload(&query, mime, &bytes)?;
+        Ok(attachment["id"].as_str().map(str::to_owned))
+    })
+}
+
+fn pane_name(pane: u8) -> &'static str {
+    match pane {
+        0 => tr("Dossiers", "Folders"),
+        1 => tr("Liste des notes", "Note list"),
+        _ => tr("Note ouverte", "Open note"),
+    }
+}
+
+/// A fixed-width column with its own scrolling, under a grip to drag it elsewhere: its rect
+/// and the grip's response.
+fn column(
+    ui: &mut egui::Ui,
+    width: f32,
+    height: f32,
+    pane: u8,
+    add: impl FnOnce(&mut egui::Ui),
+) -> (egui::Rect, egui::Response) {
+    let r = ui.allocate_ui_with_layout(
         vec2(width, height),
         egui::Layout::top_down(egui::Align::Min),
         |ui| {
             ui.set_width(width);
             ui.set_min_height(height);
+            let (rect, grip) = ui.allocate_exact_size(vec2(width, 12.0), Sense::drag());
+            let grip = grip.on_hover_text(tf!(
+                "Glissez pour déplacer « {} »",
+                "Drag to move “{}”",
+                pane_name(pane)
+            ));
+            ui.painter().text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                Icon::GripHorizontal.unicode().to_string(),
+                egui::FontId::new(12.0, theme::icons()),
+                if grip.hovered() || grip.dragged() {
+                    pal().text
+                } else {
+                    pal().faint
+                },
+            );
             egui::Frame::new()
                 .inner_margin(Margin::symmetric(4, 0))
                 .show(ui, add);
+            grip
         },
     );
+    (r.response.rect, r.inner)
 }
 
 /// Folders in tree order, with their depth.

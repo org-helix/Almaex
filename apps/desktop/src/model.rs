@@ -52,6 +52,26 @@ pub struct Folder {
     pub parent_id: Option<String>,
 }
 
+/// Every note and the [[links]] between them (`/api/notes/graph`).
+#[derive(Clone, Debug, Deserialize)]
+pub struct NoteGraph {
+    pub notes: Vec<GraphNote>,
+    pub links: Vec<NoteLink>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct GraphNote {
+    pub id: String,
+    pub title: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteLink {
+    pub source_id: String,
+    pub target_id: String,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NoteSummary {

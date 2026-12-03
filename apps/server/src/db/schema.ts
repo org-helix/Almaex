@@ -2,6 +2,7 @@ import type { Answer, Block, Profile, Step } from '@helix-study/shared';
 import {
   type AnyPgColumn,
   boolean,
+  customType,
   date,
   index,
   integer,
@@ -10,6 +11,7 @@ import {
   serial,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 
@@ -92,6 +94,44 @@ const owner = () =>
   uuid('user_id')
     .notNull()
     .references(() => users.id, { onDelete: 'cascade' });
+
+/** Raw bytes (Buffer with postgres-js, Uint8Array with PGlite). */
+const bytea = customType<{ data: Uint8Array }>({ dataType: () => 'bytea' });
+
+/**
+ * Images put in notes, their bytes in the database: Vercel has no lasting disk.
+ * shortcut: fine for resized images on Neon's free 0.5 GB; move to object storage past that.
+ */
+export const attachments = pgTable(
+  'attachments',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: owner(),
+    noteId: uuid('note_id').references(() => notes.id, { onDelete: 'cascade' }),
+    filename: text('filename').notNull(),
+    mimeType: text('mime_type').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    data: bytea('data').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('attachments_user').on(t.userId)],
+);
+
+/**
+ * [[Title]] references, rebuilt from the text each time a note is saved. The target is kept
+ * by its title (lowercase) and matched when read, so renamed and newly created notes link.
+ */
+export const noteLinks = pgTable(
+  'note_links',
+  {
+    userId: owner(),
+    sourceId: uuid('source_id')
+      .notNull()
+      .references(() => notes.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+  },
+  (t) => [uniqueIndex('note_links_pair').on(t.sourceId, t.title), index('note_links_user').on(t.userId)],
+);
 
 // ── Planning ────────────────────────────────────────────────────────────────
 

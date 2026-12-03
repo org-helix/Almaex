@@ -2,7 +2,7 @@ import { notePatchSchema, notePreview, type Note } from '@helix-study/shared';
 import { db, schema } from '../../../../db';
 import { authed, body, HttpError, uuidParam } from '../../../../lib/http';
 import { ownFolder } from '../../../../lib/owner';
-import { liveNote, noteColumns, toNote } from '../note';
+import { liveNote, noteColumns, saveLinks, toNote } from '../note';
 
 const { notes } = schema;
 
@@ -24,6 +24,7 @@ export const PATCH = authed(async (req, user, { id }): Promise<Note> => {
     .where(liveNote(uuidParam(id), user.id))
     .returning(noteColumns);
   if (!row) throw new HttpError(404, 'Note not found');
+  if (changes.blocks) await saveLinks(user.id, row.id, changes.blocks);
   return toNote(row);
 });
 

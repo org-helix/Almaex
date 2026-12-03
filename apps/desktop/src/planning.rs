@@ -9,17 +9,21 @@ use crate::rules::{self, Section};
 use crate::tf;
 use crate::theme::{self, pal};
 use crate::ui::{self, Action, Load};
-use chrono::{DateTime, Datelike, Days, Local, NaiveDate, NaiveTime, TimeZone, Timelike};
+use chrono::{DateTime, Datelike, Days, Local, Months, NaiveDate, NaiveTime, TimeZone, Timelike};
 use eframe::egui::{self, CornerRadius, Rect, RichText, Sense, Stroke, pos2, vec2};
 use lucide_icons::Icon;
 use serde_json::{Value, json};
 
 const HOUR: f32 = 56.0;
 const GUTTER: f32 = 56.0;
+/// An hour in the week view: the seven days fit side by side.
+const WEEK_HOUR: f32 = 32.0;
 
 #[derive(Clone, Copy, PartialEq)]
 enum View {
     Day,
+    Week,
+    Month,
     Tasks,
     Goals,
     Calendars,
@@ -115,6 +119,85 @@ fn parse(iso: &str) -> Option<DateTime<Local>> {
         .map(|d| d.with_timezone(&Local))
 }
 
+const MONTHS_FR: [&str; 12] = [
+    "janvier",
+    "février",
+    "mars",
+    "avril",
+    "mai",
+    "juin",
+    "juillet",
+    "août",
+    "septembre",
+    "octobre",
+    "novembre",
+    "décembre",
+];
+const MONTHS_EN: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+const WEEKDAYS_FR: [&str; 7] = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."];
+const WEEKDAYS_EN: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+fn month_name(day: NaiveDate) -> &'static str {
+    let m = day.month0() as usize;
+    tr(MONTHS_FR[m], MONTHS_EN[m])
+}
+
+fn weekday_short(day: NaiveDate) -> &'static str {
+    let w = day.weekday().num_days_from_monday() as usize;
+    tr(WEEKDAYS_FR[w], WEEKDAYS_EN[w])
+}
+
+/// "Décembre 2026".
+fn month_label(day: NaiveDate) -> String {
+    capitalize(&format!("{} {}", month_name(day), day.year()))
+}
+
+/// "30 novembre – 6 décembre 2026".
+fn week_label(start: NaiveDate) -> String {
+    let end = start + Days::new(6);
+    if start.month() == end.month() {
+        tf!(
+            "{} – {} {} {}",
+            "{} – {} {} {}",
+            start.day(),
+            end.day(),
+            month_name(end),
+            end.year()
+        )
+    } else {
+        tf!(
+            "{} {} – {} {} {}",
+            "{} {} – {} {} {}",
+            start.day(),
+            month_name(start),
+            end.day(),
+            month_name(end),
+            end.year()
+        )
+    }
+}
+
+fn capitalize(s: &str) -> String {
+    let mut chars = s.chars();
+    chars
+        .next()
+        .map(|c| c.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
 fn day_label(day: NaiveDate) -> String {
     const DAYS_FR: [&str; 7] = [
         "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
@@ -128,49 +211,15 @@ fn day_label(day: NaiveDate) -> String {
         "Saturday",
         "Sunday",
     ];
-    const MONTHS_FR: [&str; 12] = [
-        "janvier",
-        "février",
-        "mars",
-        "avril",
-        "mai",
-        "juin",
-        "juillet",
-        "août",
-        "septembre",
-        "octobre",
-        "novembre",
-        "décembre",
-    ];
-    const MONTHS_EN: [&str; 12] = [
-        "January",
-        "February",
-        "March",
-        "April",
-        "May",
-        "June",
-        "July",
-        "August",
-        "September",
-        "October",
-        "November",
-        "December",
-    ];
     let w = day.weekday().num_days_from_monday() as usize;
-    let m = day.month0() as usize;
-    let label = tf!(
+    // A date that starts a line takes a capital.
+    capitalize(&tf!(
         "{} {} {}",
         "{}, {} {}",
         tr(DAYS_FR[w], DAYS_EN[w]),
         day.day(),
-        tr(MONTHS_FR[m], MONTHS_EN[m])
-    );
-    // A date that starts a line takes a capital.
-    let mut chars = label.chars();
-    chars
-        .next()
-        .map(|c| c.to_uppercase().chain(chars).collect())
-        .unwrap_or_default()
+        month_name(day)
+    ))
 }
 
 fn short_day(key: &str) -> String {
@@ -197,10 +246,27 @@ impl Planning {
             .start(api::spawn(ctx, move || c.get("/api/calendars")));
     }
 
+    /// The days on screen, [first, last + 1).
+    fn days(&self) -> (NaiveDate, NaiveDate) {
+        match self.view {
+            View::Week => {
+                let start = rules::week_start(self.day);
+                (start, start + Days::new(7))
+            }
+            View::Month => {
+                let grid = rules::month_grid(self.day);
+                (grid[0], grid[41] + Days::new(1))
+            }
+            _ => (self.day, self.day + Days::new(1)),
+        }
+    }
+
+    /// Reads the blocks and calendar events of the days on screen.
     fn reload_day(&mut self, ctx: &egui::Context, client: &Client) {
-        let from = midnight(self.day).to_rfc3339();
-        let to = midnight(self.day + Days::new(1)).to_rfc3339();
-        let range = format!("from={}&to={}", encode(&from), encode(&to));
+        let (first, end) = self.days();
+        let from = midnight(first).to_rfc3339();
+        let to = midnight(end).to_rfc3339();
+        let range = format!("from={}&to={}", api::encode(&from), api::encode(&to));
         let (c, r) = (client.clone(), range.clone());
         self.blocks.start(api::spawn(ctx, move || {
             c.get(&format!("/api/timeblocks?{r}"))
@@ -226,14 +292,16 @@ impl Planning {
         let client = env.client.clone();
         if !self.started {
             self.started = true;
-            self.reload(&ctx, &client);
             // Development: HELIX_VIEW opens a view (for screenshots).
             self.view = match std::env::var("HELIX_VIEW").as_deref() {
                 Ok("tasks") => View::Tasks,
+                Ok("week") => View::Week,
+                Ok("month") => View::Month,
                 Ok("goals") => View::Goals,
                 Ok("calendars") => View::Calendars,
                 _ => self.view,
             };
+            self.reload(&ctx, &client);
         }
         for changed in [
             self.tasks.poll(),
@@ -259,12 +327,15 @@ impl Planning {
             tr("bien placé.", "well spent."),
             crate::brand::Card::Sunset,
         );
+        let shown = self.view;
         ui.horizontal(|ui| {
             ui::segmented(
                 ui,
                 &mut self.view,
                 &[
                     (View::Day, tr("Jour", "Day")),
+                    (View::Week, tr("Semaine", "Week")),
+                    (View::Month, tr("Mois", "Month")),
                     (View::Tasks, tr("Tâches", "Tasks")),
                     (View::Goals, tr("Objectifs", "Goals")),
                     (View::Calendars, tr("Agendas", "Calendars")),
@@ -274,12 +345,18 @@ impl Planning {
                 ui.spinner();
             }
         });
+        if self.view != shown {
+            self.scrolled = false;
+            self.reload_day(&ctx, &client);
+        }
         ui.add_space(10.0);
         for e in [&self.tasks.error, &self.goals.error, &self.blocks.error] {
             ui::error(ui, e);
         }
         match self.view {
             View::Day => self.day_view(ui, &client),
+            View::Week => self.week_view(ui, &client),
+            View::Month => self.month_view(ui, &client),
             View::Tasks => self.task_view(ui, &client),
             View::Goals => self.goal_view(ui),
             View::Calendars => self.calendars(ui, &client),
@@ -317,7 +394,8 @@ impl Planning {
                 .events
                 .data
                 .iter()
-                .flat_map(|e| e.events.iter().filter(|e| e.all_day))
+                .flat_map(|e| e.events.iter())
+                .filter(|e| e.all_day && on_day(e, self.day))
             {
                 ui.label(
                     RichText::new(&e.title)
@@ -388,86 +466,12 @@ impl Planning {
             let lane = Rect::from_min_max(pos2(rect.left() + GUTTER, rect.top()), rect.max);
             let y_of = |m: f32| rect.top() + m.clamp(0.0, 24.0 * 60.0) * HOUR / 60.0;
 
-            // Blocks and timed events, side by side where they overlap.
-            let mut items: Vec<(i64, i64, Option<&Timeblock>, String, String)> = Vec::new();
-            for b in &blocks {
-                if let (Some(s), Some(e)) = (parse(&b.start), parse(&b.end)) {
-                    items.push((
-                        minutes(s) as i64,
-                        minutes(e) as i64,
-                        Some(b),
-                        b.title.clone(),
-                        String::new(),
-                    ));
-                }
-            }
-            for e in events.events.iter().filter(|e| !e.all_day) {
-                if let (Some(s), Some(en)) = (parse(&e.start), parse(&e.end)) {
-                    let cal = subs
-                        .iter()
-                        .find(|s| s.id == e.calendar_id)
-                        .map(|s| s.name.clone())
-                        .unwrap_or_default();
-                    items.push((
-                        minutes(s) as i64,
-                        minutes(en) as i64,
-                        None,
-                        e.title.clone(),
-                        cal,
-                    ));
-                }
-            }
-            let spans: Vec<(i64, i64)> = items.iter().map(|i| (i.0, i.1)).collect();
-            let mut clicked_block = None;
-            for placed in rules::layout_day(&spans) {
-                let (s, e, block, title, cal) = &items[placed.index];
-                let col_w = lane.width() / placed.columns as f32;
-                let top = y_of(*s as f32);
-                let bottom = y_of(*e as f32).max(top + 22.0);
-                let r = Rect::from_min_max(
-                    pos2(lane.left() + placed.column as f32 * col_w + 2.0, top + 1.0),
-                    pos2(
-                        lane.left() + (placed.column + 1) as f32 * col_w - 2.0,
-                        bottom - 1.0,
-                    ),
-                );
-                let mine = block.is_some();
-                p.rect_filled(
-                    r,
-                    CornerRadius::same(8),
-                    if mine { c.selected } else { c.fill },
-                );
-                p.rect_filled(
-                    Rect::from_min_size(r.min, vec2(3.0, r.height())),
-                    CornerRadius::same(2),
-                    if mine {
-                        theme::ink_of("accent")
-                    } else {
-                        c.link
-                    },
-                );
-                let text = if cal.is_empty() {
-                    title.clone()
-                } else {
-                    format!("{title} · {cal}")
-                };
-                let g = p.layout(
-                    text,
-                    egui::FontId::new(13.0, theme::medium()),
-                    c.text,
-                    r.width() - 12.0,
-                );
-                p.with_clip_rect(r)
-                    .galley(r.min + vec2(8.0, 4.0), g, c.text);
-                if let Some(b) = block
-                    && resp.clicked()
-                    && resp
-                        .interact_pointer_pos()
-                        .is_some_and(|pos| r.contains(pos))
-                {
-                    clicked_block = Some((*b).clone());
-                }
-            }
+            let items = day_items(self.day, &blocks, &events, &subs);
+            let click = resp
+                .clicked()
+                .then(|| resp.interact_pointer_pos())
+                .flatten();
+            let clicked_block = paint_items(&p, lane, HOUR, &items, click);
             if self.day == today {
                 let y = y_of(minutes(Local::now()));
                 p.hline(lane.x_range(), y, Stroke::new(2.0, c.accent));
@@ -529,18 +533,348 @@ impl Planning {
                     task: None,
                 });
             }
-            if let Some(b) = clicked_block
-                && let (Some(s), Some(e)) = (parse(&b.start), parse(&b.end))
+            if let Some(b) = clicked_block {
+                self.edit_block(b);
+            }
+        });
+    }
+
+    /// Opens a block of the user's in its dialog, on its own day.
+    fn edit_block(&mut self, b: Timeblock) {
+        if let (Some(s), Some(e)) = (parse(&b.start), parse(&b.end)) {
+            self.day = s.date_naive();
+            self.block = Some(BlockForm {
+                id: Some(b.id),
+                title: b.title,
+                start: (s.hour(), s.minute()),
+                end: (e.hour(), e.minute()),
+                task: b.task_id,
+            });
+        }
+    }
+
+    /// Shows `day` hour by hour.
+    fn open_day(&mut self, ctx: &egui::Context, client: &Client, day: NaiveDate) {
+        self.day = day;
+        self.view = View::Day;
+        self.scrolled = false;
+        self.reload_day(ctx, client);
+    }
+
+    /// Previous / next / today, moving by `step` (in days, or months when `months`).
+    fn period_nav(&mut self, ui: &mut egui::Ui, client: &Client, label: String, months: bool) {
+        let ctx = ui.ctx().clone();
+        let today = Local::now().date_naive();
+        let shift = |day: NaiveDate, forward: bool| match (months, forward) {
+            (true, true) => day + Months::new(1),
+            (true, false) => day - Months::new(1),
+            (false, true) => day + Days::new(7),
+            (false, false) => day - Days::new(7),
+        };
+        ui.horizontal(|ui| {
+            if theme::icon_button(ui, Icon::ChevronLeft, tr("Précédent", "Previous")).clicked() {
+                self.day = shift(self.day, false);
+                self.reload_day(&ctx, client);
+            }
+            ui.label(theme::title(label));
+            if theme::icon_button(ui, Icon::ChevronRight, tr("Suivant", "Next")).clicked() {
+                self.day = shift(self.day, true);
+                self.reload_day(&ctx, client);
+            }
+            let (first, end) = self.days();
+            if !(first..end).contains(&today)
+                && ui::chip(ui, tr("Aujourd’hui", "Today"), false).clicked()
             {
+                self.day = today;
+                self.reload_day(&ctx, client);
+            }
+        });
+    }
+
+    // ── Week ────────────────────────────────────────────────────────────────
+
+    fn week_view(&mut self, ui: &mut egui::Ui, client: &Client) {
+        let ctx = ui.ctx().clone();
+        let c = pal();
+        let today = Local::now().date_naive();
+        let start = rules::week_start(self.day);
+        self.period_nav(ui, client, week_label(start), false);
+        ui.label(theme::muted(tr(
+            "Cliquez sur une heure pour planifier un bloc, sur un jour pour l’ouvrir.",
+            "Click an hour to plan a block, a day to open it.",
+        )));
+        ui.add_space(6.0);
+        let blocks = self.blocks.data.clone().unwrap_or_default();
+        let events = self.events.data.clone().unwrap_or_default();
+        let subs = self.subs.data.clone().unwrap_or_default();
+        let days: Vec<NaiveDate> = (0..7).map(|d| start + Days::new(d)).collect();
+
+        // The days, with their all-day events; a click opens the day.
+        let width = ui.available_width();
+        let col = (width - GUTTER) / 7.0;
+        let (head, head_resp) = ui.allocate_exact_size(vec2(width, 44.0), Sense::click());
+        let p = ui.painter_at(head);
+        for (i, day) in days.iter().enumerate() {
+            let r = Rect::from_min_size(
+                pos2(head.left() + GUTTER + i as f32 * col, head.top()),
+                vec2(col, head.height()),
+            );
+            let hovered = head_resp.hover_pos().is_some_and(|pos| r.contains(pos));
+            if hovered {
+                p.rect_filled(r.shrink(1.0), CornerRadius::same(8), c.fill);
+            }
+            p.text(
+                r.center_top() + vec2(0.0, 4.0),
+                egui::Align2::CENTER_TOP,
+                format!("{} {}", weekday_short(*day), day.day()),
+                egui::FontId::new(13.0, theme::medium()),
+                if *day == today { c.accent } else { c.text },
+            );
+            let all_day: Vec<&str> = events
+                .events
+                .iter()
+                .filter(|e| e.all_day && on_day(e, *day))
+                .map(|e| e.title.as_str())
+                .collect();
+            if let Some(first) = all_day.first() {
+                let more = if all_day.len() > 1 {
+                    format!(" +{}", all_day.len() - 1)
+                } else {
+                    String::new()
+                };
+                let g = p.layout_no_wrap(
+                    format!("{first}{more}"),
+                    egui::FontId::proportional(11.0),
+                    c.muted,
+                );
+                p.with_clip_rect(r.shrink(4.0)).galley(
+                    pos2(
+                        r.center().x - (g.size().x / 2.0).min(col / 2.0 - 4.0),
+                        r.top() + 24.0,
+                    ),
+                    g,
+                    c.muted,
+                );
+            }
+            if head_resp.clicked()
+                && head_resp
+                    .interact_pointer_pos()
+                    .is_some_and(|pos| r.contains(pos))
+            {
+                self.open_day(&ctx, client, *day);
+                return;
+            }
+        }
+
+        let mut scroll = egui::ScrollArea::vertical().id_salt("week");
+        if !self.scrolled {
+            self.scrolled = true;
+            scroll = scroll.vertical_scroll_offset(7.0 * WEEK_HOUR);
+        }
+        scroll.show(ui, |ui| {
+            let (rect, resp) =
+                ui.allocate_exact_size(vec2(width, 24.0 * WEEK_HOUR), Sense::click());
+            let p = ui.painter_at(rect);
+            for h in 0..24 {
+                let y = rect.top() + h as f32 * WEEK_HOUR;
+                p.hline(
+                    rect.left() + GUTTER..=rect.right(),
+                    y,
+                    Stroke::new(1.0, c.hairline),
+                );
+                if h > 0 && h % 2 == 0 {
+                    p.text(
+                        pos2(rect.left() + GUTTER - 8.0, y),
+                        egui::Align2::RIGHT_CENTER,
+                        format!("{h:02}:00"),
+                        egui::FontId::proportional(11.0),
+                        c.muted,
+                    );
+                }
+            }
+            let click = resp
+                .clicked()
+                .then(|| resp.interact_pointer_pos())
+                .flatten();
+            let mut clicked_block = None;
+            let mut clicked_slot = None;
+            for (i, day) in days.iter().enumerate() {
+                let lane = Rect::from_min_size(
+                    pos2(rect.left() + GUTTER + i as f32 * col, rect.top()),
+                    vec2(col, rect.height()),
+                );
+                p.vline(lane.left(), lane.y_range(), Stroke::new(1.0, c.hairline));
+                let items = day_items(*day, &blocks, &events, &subs);
+                if let Some(b) = paint_items(&p, lane, WEEK_HOUR, &items, click) {
+                    clicked_block = Some(b);
+                } else if let Some(pos) = click
+                    && lane.contains(pos)
+                {
+                    let hour = ((pos.y - rect.top()) / WEEK_HOUR).floor().clamp(0.0, 23.0) as u32;
+                    clicked_slot = Some((*day, hour));
+                }
+                if *day == today {
+                    let now = Local::now();
+                    let y = rect.top() + (now.hour() * 60 + now.minute()) as f32 * WEEK_HOUR / 60.0;
+                    p.hline(lane.x_range(), y, Stroke::new(2.0, c.accent));
+                    ctx.request_repaint_after(std::time::Duration::from_secs(30));
+                }
+            }
+            if let Some(b) = clicked_block {
+                self.edit_block(b);
+            } else if let Some((day, hour)) = clicked_slot {
+                self.day = day;
                 self.block = Some(BlockForm {
-                    id: Some(b.id),
-                    title: b.title,
-                    start: (s.hour(), s.minute()),
-                    end: (e.hour(), e.minute()),
-                    task: b.task_id,
+                    id: None,
+                    title: String::new(),
+                    start: (hour, 0),
+                    end: if hour == 23 { (23, 59) } else { (hour + 1, 0) },
+                    task: None,
                 });
             }
         });
+    }
+
+    // ── Month ───────────────────────────────────────────────────────────────
+
+    fn month_view(&mut self, ui: &mut egui::Ui, client: &Client) {
+        let ctx = ui.ctx().clone();
+        let c = pal();
+        let today = Local::now().date_naive();
+        self.period_nav(ui, client, month_label(self.day), true);
+        ui.add_space(6.0);
+        let blocks = self.blocks.data.clone().unwrap_or_default();
+        let events = self.events.data.clone().unwrap_or_default();
+        let tasks = self.tasks.data.clone().unwrap_or_default();
+        let grid = rules::month_grid(self.day);
+
+        let width = ui.available_width();
+        let col = width / 7.0;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            for day in &grid[..7] {
+                ui.allocate_ui(vec2(col, 18.0), |ui| {
+                    ui.set_width(col);
+                    ui.vertical_centered(|ui| ui.label(theme::muted(weekday_short(*day))));
+                });
+            }
+        });
+        let row = ((ui.available_height() - 4.0) / 6.0).max(76.0);
+        egui::ScrollArea::vertical()
+            .id_salt("month")
+            .show(ui, |ui| {
+                let (rect, resp) = ui.allocate_exact_size(vec2(width, 6.0 * row), Sense::click());
+                let p = ui.painter_at(rect);
+                let line = 15.0;
+                for (i, day) in grid.iter().enumerate() {
+                    let cell = Rect::from_min_size(
+                        pos2(
+                            rect.left() + (i % 7) as f32 * col,
+                            rect.top() + (i / 7) as f32 * row,
+                        ),
+                        vec2(col, row),
+                    )
+                    .shrink(2.0);
+                    let hovered = resp.hover_pos().is_some_and(|pos| cell.contains(pos));
+                    let inside = day.month() == self.day.month();
+                    p.rect_filled(
+                        cell,
+                        CornerRadius::same(8),
+                        if hovered {
+                            c.fill_hover
+                        } else if inside {
+                            c.fill
+                        } else {
+                            egui::Color32::TRANSPARENT
+                        },
+                    );
+                    let number = cell.left_top() + vec2(8.0, 6.0);
+                    if *day == today {
+                        p.circle_filled(number + vec2(6.0, 8.0), 11.0, c.accent);
+                    }
+                    p.text(
+                        number,
+                        egui::Align2::LEFT_TOP,
+                        day.day().to_string(),
+                        egui::FontId::new(13.0, theme::medium()),
+                        if *day == today {
+                            c.on_accent
+                        } else if inside {
+                            c.text
+                        } else {
+                            c.faint
+                        },
+                    );
+                    // What the day holds: blocks (accent), outside events (link), tasks due (muted).
+                    let mut entries: Vec<(egui::Color32, String)> = Vec::new();
+                    let mut timed: Vec<(DateTime<Local>, egui::Color32, String)> = Vec::new();
+                    for b in &blocks {
+                        if let Some(s) = parse(&b.start).filter(|s| s.date_naive() == *day) {
+                            timed.push((
+                                s,
+                                theme::ink_of("accent"),
+                                format!("{} {}", s.format("%H:%M"), b.title),
+                            ));
+                        }
+                    }
+                    for e in events.events.iter().filter(|e| on_day(e, *day)) {
+                        match parse(&e.start) {
+                            Some(s) if !e.all_day => timed.push((
+                                s,
+                                c.link,
+                                format!("{} {}", s.format("%H:%M"), e.title),
+                            )),
+                            _ => entries.push((c.link, e.title.clone())),
+                        }
+                    }
+                    timed.sort_by_key(|t| t.0);
+                    entries.extend(timed.into_iter().map(|(_, color, text)| (color, text)));
+                    let key = day.format("%Y-%m-%d").to_string();
+                    entries.extend(
+                        tasks
+                            .iter()
+                            .filter(|t| !t.done && t.due.as_deref() == Some(key.as_str()))
+                            .map(|t| (c.muted, format!("☐ {}", t.title))),
+                    );
+                    let room = (((cell.height() - 30.0) / line).floor() as usize).max(1);
+                    let shown = if entries.len() > room {
+                        room - 1
+                    } else {
+                        entries.len()
+                    };
+                    let clip = p.with_clip_rect(cell.shrink(4.0));
+                    for (n, (color, text)) in entries.iter().take(shown).enumerate() {
+                        let y = cell.top() + 28.0 + n as f32 * line;
+                        clip.circle_filled(pos2(cell.left() + 10.0, y + line / 2.0), 3.0, *color);
+                        clip.text(
+                            pos2(cell.left() + 18.0, y + line / 2.0),
+                            egui::Align2::LEFT_CENTER,
+                            text,
+                            egui::FontId::proportional(11.5),
+                            if inside { c.body } else { c.faint },
+                        );
+                    }
+                    if entries.len() > shown {
+                        clip.text(
+                            pos2(
+                                cell.left() + 18.0,
+                                cell.top() + 28.0 + shown as f32 * line + line / 2.0,
+                            ),
+                            egui::Align2::LEFT_CENTER,
+                            tf!("+{} autres", "+{} more", entries.len() - shown),
+                            egui::FontId::proportional(11.0),
+                            c.muted,
+                        );
+                    }
+                    if resp.clicked()
+                        && resp
+                            .interact_pointer_pos()
+                            .is_some_and(|pos| cell.contains(pos))
+                    {
+                        self.open_day(&ctx, client, *day);
+                    }
+                }
+            });
     }
 
     fn block_dialog(&mut self, ctx: &egui::Context, client: &Client) {
@@ -1223,6 +1557,134 @@ impl Planning {
     }
 }
 
+/// A block of time of a day: one of the user's, or an outside calendar's event.
+struct Item {
+    /// Minutes from the day's midnight.
+    start: i64,
+    end: i64,
+    block: Option<Timeblock>,
+    text: String,
+}
+
+/// True when the event happens (at least partly) on `day`.
+fn on_day(e: &crate::model::CalendarEvent, day: NaiveDate) -> bool {
+    let (from, to) = (midnight(day), midnight(day + Days::new(1)));
+    match (parse(&e.start), parse(&e.end)) {
+        (Some(s), Some(en)) => s < to && (en > from || (en == s && s >= from)),
+        _ => false,
+    }
+}
+
+/// The timed blocks and events of `day`.
+fn day_items(
+    day: NaiveDate,
+    blocks: &[Timeblock],
+    events: &CalendarEvents,
+    subs: &[CalendarSub],
+) -> Vec<Item> {
+    let day_start = midnight(day);
+    let minutes = |d: DateTime<Local>| (d - day_start).num_minutes();
+    let mut items = Vec::new();
+    for b in blocks {
+        if let (Some(s), Some(e)) = (parse(&b.start), parse(&b.end)) {
+            items.push(Item {
+                start: minutes(s),
+                end: minutes(e),
+                block: Some(b.clone()),
+                text: b.title.clone(),
+            });
+        }
+    }
+    for e in events.events.iter().filter(|e| !e.all_day) {
+        if let (Some(s), Some(en)) = (parse(&e.start), parse(&e.end)) {
+            let cal = subs
+                .iter()
+                .find(|s| s.id == e.calendar_id)
+                .map(|s| s.name.as_str())
+                .unwrap_or_default();
+            items.push(Item {
+                start: minutes(s),
+                end: minutes(en),
+                block: None,
+                text: if cal.is_empty() {
+                    e.title.clone()
+                } else {
+                    format!("{} · {cal}", e.title)
+                },
+            });
+        }
+    }
+    // Only what falls on this day (the data may cover a week or a month).
+    items.retain(|i| i.end > 0 && i.start < 24 * 60);
+    items
+}
+
+/// Paints the items of a day in its `lane`, side by side where they overlap; the user's
+/// block under `click`, if any.
+fn paint_items(
+    p: &egui::Painter,
+    lane: Rect,
+    hour: f32,
+    items: &[Item],
+    click: Option<egui::Pos2>,
+) -> Option<Timeblock> {
+    let c = pal();
+    let y_of = |m: i64| lane.top() + (m.clamp(0, 24 * 60) as f32) * hour / 60.0;
+    let spans: Vec<(i64, i64)> = items.iter().map(|i| (i.start, i.end)).collect();
+    let compact = hour < HOUR;
+    let mut clicked = None;
+    for placed in rules::layout_day(&spans) {
+        let item = &items[placed.index];
+        let col_w = lane.width() / placed.columns as f32;
+        let top = y_of(item.start);
+        let bottom = y_of(item.end).max(top + if compact { 16.0 } else { 22.0 });
+        let r = Rect::from_min_max(
+            pos2(lane.left() + placed.column as f32 * col_w + 2.0, top + 1.0),
+            pos2(
+                lane.left() + (placed.column + 1) as f32 * col_w - 2.0,
+                bottom - 1.0,
+            ),
+        );
+        let mine = item.block.is_some();
+        p.rect_filled(
+            r,
+            CornerRadius::same(if compact { 5 } else { 8 }),
+            if mine { c.selected } else { c.fill },
+        );
+        p.rect_filled(
+            Rect::from_min_size(r.min, vec2(3.0, r.height())),
+            CornerRadius::same(2),
+            if mine {
+                theme::ink_of("accent")
+            } else {
+                c.link
+            },
+        );
+        let g = p.layout(
+            item.text.clone(),
+            egui::FontId::new(if compact { 11.0 } else { 13.0 }, theme::medium()),
+            c.text,
+            r.width() - 12.0,
+        );
+        p.with_clip_rect(r).galley(
+            r.min
+                + if compact {
+                    vec2(6.0, 2.0)
+                } else {
+                    vec2(8.0, 4.0)
+                },
+            g,
+            c.text,
+        );
+        if let Some(b) = &item.block
+            && click.is_some_and(|pos| r.contains(pos))
+        {
+            clicked = Some(b.clone());
+        }
+    }
+    clicked
+}
+
 /// egui_extras' date picker, on chrono dates; the new date when it changes.
 fn date_picker(ui: &mut egui::Ui, salt: &str, date: NaiveDate) -> Option<NaiveDate> {
     let mut d = jiff::civil::date(date.year() as i16, date.month() as i8, date.day() as i8);
@@ -1232,17 +1694,4 @@ fn date_picker(ui: &mut egui::Ui, salt: &str, date: NaiveDate) -> Option<NaiveDa
     changed
         .then(|| NaiveDate::from_ymd_opt(d.year().into(), d.month() as u32, d.day() as u32))
         .flatten()
-}
-
-/// Percent-encodes a query value (RFC 3339 instants carry `+` and `:`).
-fn encode(s: &str) -> String {
-    s.bytes()
-        .map(|b| {
-            if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
-                (b as char).to_string()
-            } else {
-                format!("%{b:02X}")
-            }
-        })
-        .collect()
 }

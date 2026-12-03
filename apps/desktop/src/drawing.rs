@@ -6,7 +6,7 @@ use crate::theme::{self, pal};
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, Sense, Shape, Stroke, pos2, vec2};
 use serde::{Deserialize, Serialize};
 
-const SCALE: f32 = 1000.0;
+pub const SCALE: f32 = 1000.0;
 const INKS: [&str; 5] = ["text", "accent", "blush", "green", "blue"];
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

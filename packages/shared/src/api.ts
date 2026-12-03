@@ -111,6 +111,25 @@ export interface Note extends NoteSummary {
   blocks: Block[];
 }
 
+/** An image put in a note; its bytes are at /api/attachments/{id}. */
+export interface Attachment {
+  id: string;
+  noteId: string | null;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+/** The image types a note accepts, and the largest file (Vercel takes request bodies up to 4.5 MB). */
+export const imageTypes = ['image/png', 'image/jpeg', 'image/svg+xml'] as const;
+export const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+
+/** Note `sourceId` mentions note `targetId` with [[its title]]. */
+export interface NoteLink {
+  sourceId: string;
+  targetId: string;
+}
+
 /** Content of one folder: its subfolders and notes. `folderId` null is the root. */
 export interface FolderContent {
   folder: Folder | null;

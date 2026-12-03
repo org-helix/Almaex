@@ -4,6 +4,25 @@ use crate::api::{ApiError, Pending};
 use crate::theme::{self, pal};
 use eframe::egui::{self, Color32, CornerRadius, Margin, Response, RichText, Sense, Ui, vec2};
 
+/// A gap between two columns that resizes them when dragged: how far it moved.
+pub fn splitter(ui: &mut Ui, height: f32) -> f32 {
+    let (rect, resp) = ui.allocate_exact_size(vec2(12.0, height), Sense::drag());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+    if resp.hovered() || resp.dragged() {
+        let color = if resp.dragged() {
+            pal().accent
+        } else {
+            pal().hairline
+        };
+        ui.painter().vline(
+            rect.center().x,
+            rect.shrink2(vec2(0.0, 12.0)).y_range(),
+            egui::Stroke::new(2.0, color),
+        );
+    }
+    resp.drag_delta().x
+}
+
 /// Something loaded from the server: the last data, the call in flight, the last error.
 pub struct Load<T> {
     pub data: Option<T>,

@@ -75,6 +75,7 @@ export function BlockEditor({ blocks, onChange }: { blocks: Block[]; onChange: (
     italic: { fontStyle: 'italic' },
     code: { fontFamily: fonts.mono, backgroundColor: colors.tile },
     strike: { textDecorationLine: 'line-through' },
+    link: { color: colors.accent, textDecorationLine: 'underline' },
     mark: { color: colors.muted },
   };
 
@@ -105,6 +106,15 @@ export function BlockEditor({ blocks, onChange }: { blocks: Block[]; onChange: (
             >
               <View style={{ height: 1, backgroundColor: colors.muted, opacity: 0.4 }} />
             </Pressable>
+          );
+        }
+
+        // shortcut: images are shown on the desktop app only; here they are kept, read-only.
+        if (block.type === 'image') {
+          return (
+            <Txt key={block.id} style={{ color: colors.muted, paddingVertical: space(1) }}>
+              [{t.blockNames.image}]
+            </Txt>
           );
         }
 

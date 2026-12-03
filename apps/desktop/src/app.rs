@@ -7,7 +7,7 @@ use crate::model::User;
 use crate::onboarding::{Arrival, Outcome};
 use crate::theme::{self, pal};
 use crate::ui::Toast;
-use crate::{motion, notes, planning, secrets, settings, systems, titlebar};
+use crate::{graph, motion, notes, planning, secrets, settings, systems, titlebar};
 use eframe::egui::{self, CornerRadius, Margin, Sense, vec2};
 use lucide_icons::Icon;
 use serde::{Deserialize, Serialize};
@@ -30,6 +30,13 @@ pub struct Settings {
     pub check_updates: bool,
     /// Notes set in Source Serif instead of Geist.
     pub note_serif: bool,
+    /// The side menu: its width, and on the right of the window rather than the left.
+    pub sidebar_width: f32,
+    pub sidebar_right: bool,
+    /// The Notes columns from left to right (0 folders, 1 list, 2 open note), and the width
+    /// of the folders and the list (the open note takes the rest).
+    pub notes_order: [u8; 3],
+    pub notes_widths: [f32; 2],
 }
 
 impl Default for Settings {
@@ -45,6 +52,10 @@ impl Default for Settings {
             tint: theme::Tint::Sunset,
             check_updates: true,
             note_serif: false,
+            sidebar_width: 232.0,
+            sidebar_right: false,
+            notes_order: [0, 1, 2],
+            notes_widths: [220.0, 300.0],
         }
     }
 }
@@ -52,6 +63,7 @@ impl Default for Settings {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Section {
     Notes,
+    Graph,
     Planning,
     Systems,
     Settings,
@@ -61,6 +73,7 @@ impl Section {
     fn label(self) -> &'static str {
         match self {
             Section::Notes => tr("Notes", "Notes"),
+            Section::Graph => tr("Graphe", "Graph"),
             Section::Planning => tr("Planning", "Planning"),
             Section::Systems => tr("Systèmes", "Systems"),
             Section::Settings => tr("Réglages", "Settings"),
@@ -69,6 +82,7 @@ impl Section {
     fn icon(self) -> Icon {
         match self {
             Section::Notes => Icon::FileText,
+            Section::Graph => Icon::Waypoints,
             Section::Planning => Icon::CalendarDays,
             Section::Systems => Icon::Repeat,
             Section::Settings => Icon::Settings,
@@ -114,6 +128,7 @@ pub struct App {
     stage: Stage,
     section: Section,
     notes: notes::Notes,
+    graph: graph::Graph,
     planning: planning::Planning,
     systems: systems::Systems,
     settings_page: settings::SettingsPage,
@@ -126,10 +141,15 @@ pub struct App {
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        let settings: Settings = cc
+        let mut settings: Settings = cc
             .storage
             .and_then(|s| eframe::get_value(s, "settings"))
             .unwrap_or_default();
+        let mut order = settings.notes_order;
+        order.sort();
+        if order != [0, 1, 2] {
+            settings.notes_order = [0, 1, 2];
+        }
         i18n::set_lang(settings.lang);
         theme::set_tint(&cc.egui_ctx, settings.tint);
         theme::install(&cc.egui_ctx, settings.dark);
@@ -173,6 +193,7 @@ impl App {
             stage,
             section: Section::Notes,
             notes: Default::default(),
+            graph: Default::default(),
             planning: Default::default(),
             systems: Default::default(),
             settings_page: Default::default(),
@@ -198,6 +219,7 @@ impl App {
         self.client = None;
         self.user = None;
         self.notes = Default::default();
+        self.graph = Default::default();
         self.planning = Default::default();
         self.systems = Default::default();
         self.stage = Stage::Arrival(Box::new(Arrival::new(self.settings.server.clone())));
@@ -214,18 +236,25 @@ impl App {
                 ui.set_min_height(ui.available_height());
                 // The liquid goes under the entries; it is drawn once their hover is known.
                 let water = ui.painter().add(egui::Shape::Noop);
-                ui.add_space(4.0);
+                self.sidebar_grip(ui);
                 let mut active = None;
                 for section in [
                     Section::Notes,
+                    Section::Graph,
                     Section::Planning,
                     Section::Systems,
                     Section::Settings,
                 ] {
                     if section == Section::Settings {
+                        // Settings at the very bottom, the update card just above it (its
+                        // height is the one of the last frame).
+                        let id = egui::Id::unique("update-card-height");
+                        let card: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
+                        ui.add_space((ui.available_height() - 44.0 - card).max(8.0));
+                        let top = ui.cursor().top();
                         self.updates.banner(ui);
-                        let room = ui.available_height() - 44.0;
-                        ui.add_space(room.max(8.0));
+                        let height = ui.cursor().top() - top;
+                        ui.data_mut(|d| d.insert_temp(id, height));
                     }
                     active = self.nav_item(ui, section).or(active);
                 }
@@ -289,6 +318,67 @@ impl App {
                     );
                 }
             });
+    }
+
+    /// The grip on top of the side menu: dragged to the other half of the window, it moves
+    /// the menu to that side.
+    fn sidebar_grip(&mut self, ui: &mut egui::Ui) {
+        let c = pal();
+        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 16.0), Sense::drag());
+        let resp = resp.on_hover_text(tr(
+            "Glissez pour placer le menu de l’autre côté",
+            "Drag to move the menu to the other side",
+        ));
+        let hot = resp.hovered() || resp.dragged();
+        ui.painter().text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            Icon::GripHorizontal.unicode().to_string(),
+            egui::FontId::new(14.0, theme::icons()),
+            if hot { c.text } else { c.faint },
+        );
+        if hot {
+            ui.ctx().set_cursor_icon(if resp.dragged() {
+                egui::CursorIcon::Grabbing
+            } else {
+                egui::CursorIcon::Grab
+            });
+        }
+        let Some(pointer) = ui.ctx().pointer_latest_pos() else {
+            return;
+        };
+        let screen = ui.ctx().content_rect();
+        let right = pointer.x > screen.center().x;
+        if resp.dragged() && right != self.settings.sidebar_right {
+            // Where the menu will go.
+            let w = self.settings.sidebar_width;
+            let zone = if right {
+                egui::Rect::from_min_max(
+                    egui::pos2(screen.right() - w, titlebar::HEIGHT),
+                    screen.max,
+                )
+            } else {
+                egui::Rect::from_min_max(
+                    egui::pos2(screen.left(), titlebar::HEIGHT),
+                    egui::pos2(screen.left() + w, screen.bottom()),
+                )
+            };
+            ui.ctx()
+                .layer_painter(egui::LayerId::new(
+                    egui::Order::Foreground,
+                    egui::Id::unique("nav-drop"),
+                ))
+                .rect(
+                    zone.shrink(8.0),
+                    CornerRadius::same(16),
+                    c.accent.gamma_multiply(0.12),
+                    egui::Stroke::new(1.5, c.accent),
+                    egui::StrokeKind::Inside,
+                );
+        }
+        if resp.drag_stopped() {
+            self.settings.sidebar_right = right;
+        }
     }
 
     /// One entry of the side menu: its rect when it is the open section, and whether it is hovered.
@@ -383,17 +473,27 @@ impl eframe::App for App {
 
         let ready = matches!(self.stage, Stage::Ready);
         if ready {
-            egui::Panel::left("nav")
-                .resizable(false)
+            // Drag its inner edge to resize it, its grip to move it to the other side.
+            let right = self.settings.sidebar_right;
+            let panel = if right {
+                egui::Panel::right("nav-right")
+            } else {
+                egui::Panel::left("nav-left")
+            };
+            let (outer, inner) = if right { (12, 0) } else { (0, 12) };
+            let nav = panel
+                .resizable(true)
+                .size_range(180.0..=360.0)
+                .default_size(self.settings.sidebar_width)
                 .show_separator_line(false)
-                .exact_size(232.0)
                 .frame(egui::Frame::new().fill(pal().canvas).inner_margin(Margin {
-                    left: 12,
-                    right: 0,
+                    left: inner,
+                    right: outer,
                     top: 4,
                     bottom: 12,
                 }))
                 .show(ui, |ui| self.sidebar(ui));
+            self.settings.sidebar_width = nav.response.rect.width();
         }
 
         let mut signed_out = false;
@@ -446,6 +546,7 @@ impl App {
         if self.frames == 1 {
             self.section = match std::env::var("HELIX_SECTION").as_deref() {
                 Ok("planning") => Section::Planning,
+                Ok("graph") => Section::Graph,
                 Ok("systems") => Section::Systems,
                 Ok("settings") => Section::Settings,
                 _ => Section::Notes,
@@ -549,6 +650,12 @@ impl App {
                 }
                 match self.section {
                     Section::Notes => self.notes.show(ui, &mut env),
+                    Section::Graph => {
+                        if let Some(id) = self.graph.show(ui, &mut env) {
+                            self.notes.open_note(ctx, &client, &id);
+                            self.section = Section::Notes;
+                        }
+                    }
                     Section::Planning => self.planning.show(ui, &mut env),
                     Section::Systems => self.systems.show(ui, &mut env),
                     Section::Settings => self.settings_page.show(ui, &mut env),

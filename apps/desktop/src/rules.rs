@@ -110,6 +110,16 @@ pub fn markdown_to_blocks(markdown: &str) -> Vec<Block> {
                 let tail = chars.as_str().strip_prefix("] ")?;
                 matches!(mark, ' ' | 'x' | 'X').then_some((mark != ' ', tail))
             });
+        // An image: `![](attachment:<id>)`, its id kept in the block's text.
+        if let Some(id) = line
+            .trim()
+            .strip_prefix("![](attachment:")
+            .and_then(|r| r.strip_suffix(')'))
+            .filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-'))
+        {
+            blocks.push(block("image", id));
+            continue;
+        }
         if let Some((checked, title)) = task {
             let mut b = block("todo", title);
             b.checked = Some(checked);
@@ -144,6 +154,7 @@ pub fn blocks_to_markdown(blocks: &[Block]) -> String {
             "code" => out.push_str(&format!("```\n{}\n```", b.text)),
             "drawing" => out.push_str(&format!("```helix-drawing\n{}\n```", b.text)),
             "divider" => out.push_str("---"),
+            "image" => out.push_str(&format!("![](attachment:{})", b.text)),
             "numbered" => out.push_str(&format!("{number}. {}", b.text)),
             "todo" => out.push_str(&format!(
                 "- [{}] {}",
@@ -163,6 +174,19 @@ pub fn blocks_to_markdown(blocks: &[Block]) -> String {
 }
 
 // ── Planning ────────────────────────────────────────────────────────────────
+
+/// The Monday of the week of `day`.
+pub fn week_start(day: chrono::NaiveDate) -> chrono::NaiveDate {
+    use chrono::Datelike;
+    day - chrono::Days::new(day.weekday().num_days_from_monday().into())
+}
+
+/// The 42 days (6 weeks from a Monday) a month's calendar shows, around `day`'s month.
+pub fn month_grid(day: chrono::NaiveDate) -> Vec<chrono::NaiveDate> {
+    use chrono::Datelike;
+    let first = week_start(day.with_day(1).unwrap_or(day));
+    (0..42).map(|i| first + chrono::Days::new(i)).collect()
+}
 
 /// Where an item of the day goes: its column, among how many in its group of overlaps.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -296,6 +320,7 @@ mod tests {
                 "code",
                 "divider",
                 "drawing",
+                "image",
                 "h3"
             ]
         );
@@ -321,6 +346,19 @@ mod tests {
             ]
         );
         assert_eq!(kinds("a\r\n\r\n\r\nb").len(), 2);
+    }
+
+    #[test]
+    fn finds_weeks_and_month_grids() {
+        let d = |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+        // Thursday 3 December 2026 → Monday 30 November.
+        assert_eq!(week_start(d("2026-12-03")), d("2026-11-30"));
+        assert_eq!(week_start(d("2026-11-30")), d("2026-11-30"));
+        assert_eq!(week_start(d("2026-12-06")), d("2026-11-30"));
+        let grid = month_grid(d("2026-12-17"));
+        assert_eq!((grid[0], grid[41]), (d("2026-11-30"), d("2027-01-10")));
+        // A month starting on a Monday starts the grid.
+        assert_eq!(month_grid(d("2027-02-20"))[0], d("2027-02-01"));
     }
 
     #[test]

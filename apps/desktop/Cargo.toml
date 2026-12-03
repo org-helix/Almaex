@@ -10,8 +10,8 @@ license = "GPL-3.0-only"
 # Same egui as the other Helix apps (codix, netlix, hertx): their theme and title bar run on it.
 eframe = { version = "0.37", features = ["persistence"] }
 egui_extras = { version = "0.37", features = ["datepicker", "serde", "image"] }
-# PNG decoding for the app icon shown on the welcome screen.
-image = { version = "0.25", default-features = false, features = ["png"] }
+# PNG decoding for the app icon, and the PNG and JPEG images put in notes.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # The date type of egui_extras' date picker.
 jiff = { version = "0.2", default-features = false, features = ["std"] }
@@ -25,6 +25,9 @@ sys-locale = "0.3"
 rfd = "0.18"
 # Lucide icon font (ISC / MIT), drawn as text like in codix.
 lucide-icons = "1.77"
+# SVG images in notes, drawn to pixels (egui has no SVG renderer).
+resvg = "0.50"
+genpdf = { version = "0.2.0", features = ["images"] }
 
 # Icon and version information in helix-study.exe.
 [target.'cfg(windows)'.build-dependencies]

@@ -265,9 +265,19 @@ pub fn icon_button(ui: &mut Ui, glyph: lucide_icons::Icon, tip: &str) -> Respons
 /// Ink of the drawings, by the role stored in the note (same values as the mobile app),
 /// so a drawing reads on both themes.
 pub fn ink_of(role: &str) -> Color32 {
-    let dark = pal().dark;
+    drawing_ink(role, pal().dark)
+}
+
+/// Ink of the drawings on paper (exports): the light theme's.
+pub fn paper_ink_of(role: &str) -> Color32 {
+    drawing_ink(role, false)
+}
+
+fn drawing_ink(role: &str, dark: bool) -> Color32 {
     match (role, dark) {
-        ("accent", _) => pal().highlight,
+        ("accent", _) => {
+            PALETTES[TINT.load(Ordering::Relaxed) as usize][usize::from(!dark)].highlight
+        }
         ("blush", true) => BLUSH,
         ("blush", false) => Color32::from_rgb(0xB0, 0x7A, 0x6A),
         ("green", true) => Color32::from_rgb(0x4A, 0xDE, 0x80),

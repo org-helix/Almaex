@@ -27,4 +27,6 @@ x += 1;
 {"aspect":0.5,"strokes":[{"color":"accent","width":4,"points":[0,0,500,250]}]}
 ```
 
+![](attachment:0b8f6c2e-3a4d-4e5f-9a1b-2c3d4e5f6a7b)
+
 ### Fin
