@@ -14,6 +14,8 @@ use eframe::egui::{self, RichText};
 #[derive(Default)]
 pub struct SettingsPage {
     profile: Option<Arrival>,
+    password: crate::admin::PasswordCard,
+    admin: crate::admin::AdminCard,
     refresh: Option<Pending<User>>,
 }
 
@@ -68,6 +70,12 @@ impl SettingsPage {
                         self.profile = Some(Arrival::profile(env.user.profile.clone()));
                     }
                 });
+                ui.add_space(12.0);
+                if env.user.is_admin {
+                    self.admin.show(ui, env.client);
+                    ui.add_space(12.0);
+                }
+                self.password.show(ui, env.client);
                 ui.add_space(12.0);
                 ui::card(ui, |ui| {
                     ui.label(theme::eyebrow(tr("Apparence", "Appearance")));

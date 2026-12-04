@@ -15,7 +15,7 @@ export const POST = route(async (req): Promise<Session> => {
     if (claimed.length === 0) throw new HttpError(409, 'This server is already set up');
     const [row] = await tx
       .insert(schema.users)
-      .values({ name: input.name, email: input.email, passwordHash })
+      .values({ name: input.name, email: input.email, passwordHash, isAdmin: true })
       .returning();
     return row!;
   });

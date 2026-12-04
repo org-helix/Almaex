@@ -27,6 +27,22 @@ export const setupSchema = z.object({
 });
 export const loginSchema = z.object({ email, password: z.string().min(1).max(200) });
 
+/** An invite code as typed: case, spaces and dashes don't matter. */
+const inviteCode = z
+  .string()
+  .max(40)
+  .transform((s) => s.toUpperCase().replace(/[^A-Z0-9]/g, ''))
+  .pipe(z.string().min(1));
+export const inviteCheckSchema = z.object({ code: inviteCode });
+export const registerSchema = setupSchema.extend({ code: inviteCode });
+export const passwordChangeSchema = z.object({
+  current: z.string().min(1).max(200),
+  next: z.string().min(8).max(200),
+});
+
+/** The shared server the apps offer first ("Join almaex"); the desktop app has it in api.rs. */
+export const GLOBAL_SERVER = 'https://almaex-ten.vercel.app';
+
 // ── Notes ───────────────────────────────────────────────────────────────────
 
 const id = z.uuid();
@@ -71,7 +87,37 @@ export interface User {
   name: string;
   email: string;
   profile: Profile | null;
+  /** The server's owner: invite codes and accounts. */
+  isAdmin: boolean;
 }
+
+/** A new invite code, shown once to the admin. */
+export interface Invite {
+  code: string;
+  expiresAt: string;
+}
+
+export interface AdminUser {
+  id: string;
+  name: string;
+  email: string;
+  isAdmin: boolean;
+  createdAt: string;
+  /** Room taken by the account's images. */
+  imageBytes: number;
+}
+
+export interface AdminUsers {
+  users: AdminUser[];
+  /** Registration closes at this many accounts. */
+  maxUsers: number;
+  imageQuotaBytes: number;
+}
+
+/**
+ * Error statuses the apps translate: 410 invalid or expired invite code, 422 email already
+ * used, 503 server full, 507 image quota reached.
+ */
 
 export interface Session {
   token: string;

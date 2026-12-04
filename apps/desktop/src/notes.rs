@@ -933,9 +933,16 @@ impl Notes {
                 open.segments = segments;
             }
         }
-        // Every 2 s, while nothing is waiting to be saved: has another device changed it?
+        // Every 30 s, and when the window comes back to the front, while nothing is waiting
+        // to be saved: has another device changed it? Not more often: on the shared server
+        // each check counts.
         // shortcut: fetches the whole note each time, fine for text; a "changed since"
         // route would spare big drawings.
+        let refocused = ctx.input(|i| {
+            i.events
+                .iter()
+                .any(|e| matches!(e, egui::Event::WindowFocused(true)))
+        });
         if open.load.data.is_some()
             && !open.load.loading()
             && open.dirty_since.is_none()
@@ -943,7 +950,7 @@ impl Notes {
             && open.canvas.is_none()
             && ctx.input(|i| i.focused)
         {
-            if now - open.checked >= 2.0 {
+            if now - open.checked >= 30.0 || refocused {
                 open.checked = now;
                 let c = env.client.clone();
                 let path = format!("/api/notes/{}", open.id);

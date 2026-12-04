@@ -2,7 +2,7 @@
  * App state shared by every screen: the server, the signed-in user, language and theme,
  * and `api()` to call the server. Stored in the system keychain (expo-secure-store).
  */
-import type { Health, User } from '@helix-study/shared';
+import { GLOBAL_SERVER, type Health, type User } from '@helix-study/shared';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { dictionaries, systemLang, type Lang } from './i18n';
 import { storage as store } from './storage';
@@ -44,6 +44,9 @@ export function normalizeServer(input: string): string {
   const s = input.trim().replace(/\/+$/, '');
   return /^https?:\/\//i.test(s) ? s : `https://${s}`;
 }
+
+/** The shared almaex server; EXPO_PUBLIC_GLOBAL_SERVER points a development build elsewhere. */
+export const globalServer: string = process.env.EXPO_PUBLIC_GLOBAL_SERVER || GLOBAL_SERVER;
 
 export async function checkServer(server: string): Promise<Health> {
   const health = await request<Health>(server, '/api/health');
@@ -211,5 +214,9 @@ export function errorText(e: unknown, t: App['t']): string {
   if (e instanceof ApiError && e.status === 401) return t.wrongLogin;
   if (e instanceof ApiError && e.status === 409) return t.alreadySetUp;
   if (e instanceof ApiError && e.status === 429) return t.tooMany;
+  if (e instanceof ApiError && e.status === 410) return t.invalidInvite;
+  if (e instanceof ApiError && e.status === 422) return t.emailTaken;
+  if (e instanceof ApiError && e.status === 503) return t.serverFull;
+  if (e instanceof ApiError && e.status === 507) return t.imageSpaceFull;
   return e instanceof Error ? e.message : String(e);
 }

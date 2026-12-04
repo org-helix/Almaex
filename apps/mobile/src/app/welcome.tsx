@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { Server, Sparkles } from 'lucide-react-native';
+import { Server, Users } from 'lucide-react-native';
 import { View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { PixelSunset, TwoTone } from '../components/brand';
@@ -20,12 +20,12 @@ export default function Welcome() {
         </Animated.View>
       </View>
       <View style={{ gap: space(3) }}>
-        <Button label={t.installServer} icon={Sparkles} onPress={() => router.push('/install')} />
+        <Button label={t.joinGlobal} icon={Users} onPress={() => router.push('/join')} />
         <Txt variant="caption" style={{ textAlign: 'center' }}>
-          {t.installHint}
+          {t.joinGlobalHint}
         </Txt>
         <View style={{ height: 1, backgroundColor: colors.hairline, marginVertical: space(1) }} />
-        <Button label={t.haveServer} icon={Server} kind="secondary" onPress={() => router.push('/connect')} />
+        <Button label={t.selfHost} icon={Server} kind="secondary" onPress={() => router.push('/self-host')} />
       </View>
     </Screen>
   );

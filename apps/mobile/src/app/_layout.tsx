@@ -20,6 +20,9 @@ function Root() {
       <Stack screenOptions={{ ...headerStyle(colors, t.back), contentStyle: { backgroundColor: colors.canvas } }}>
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="welcome" options={{ headerShown: false }} />
+        <Stack.Screen name="join" options={{ title: '' }} />
+        <Stack.Screen name="self-host" options={{ title: '' }} />
+        <Stack.Screen name="admin" options={{ title: t.admin }} />
         <Stack.Screen name="install" options={{ title: '' }} />
         <Stack.Screen name="connect" options={{ title: '' }} />
         <Stack.Screen name="profile" options={{ title: '' }} />

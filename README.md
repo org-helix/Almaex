@@ -1,8 +1,10 @@
 # almaex
 
-A free study suite for Android, iOS, Windows, macOS and Linux: notes, planning and study systems in one app. It runs on **your own server**, which you install in one tap on a free Vercel account: no Helix account, no ads, no tracking.
+A free study suite for Android, iOS, Windows, macOS and Linux: notes, planning and study systems in one app. Join the shared almaex server with an invite code, or run **your own server**, installed in one tap on a free Vercel account. No ads, no tracking.
 
-- **Guided setup in the app**: “Install my server” walks you through deploying to Vercel (the Postgres database is created for you), then you paste the address and create your account. Nothing to type in a terminal.
+- **Join almaex**, the first choice in the app: enter the invite code you were given (valid one hour, for one account), create your account, done. No address to type.
+- **Host it myself**: “Install my server” walks you through deploying to Vercel (the Postgres database is created for you), then you paste the address and create your account. Nothing to type in a terminal.
+- **Administration**: the first account of a server is its admin. In Settings → Administration, it creates invite codes, sees the accounts and the room their images take, gives a temporary password to someone who forgot theirs, or deletes an account. Everyone can change their password in Settings.
 - **Profile**: a few questions after sign-up (level, field, subjects, goals). Each subject gets its own notes folder, a welcome note lists your goals, and the systems that fit your goals are suggested first.
 - **Notes**: folders and notes made of blocks, saved automatically.
   - As a list or a grid of cards with the start of each note; Folders or Recent (every folder) at the top level.
@@ -41,7 +43,7 @@ The desktop downloads are not code-signed yet: Windows SmartScreen asks to confi
 
 ### 2. Your server
 
-The app guides you through it (**Install my server**). The same in one click from here:
+Not needed to join the shared server. To host your own, the app guides you through it (**Host it myself → Install my server**). The same in one click from here:
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Forg-helix%2FAlmaex&root-directory=apps%2Fserver&project-name=almaex&repository-name=almaex&products=%5B%7B%22type%22%3A%22integration%22%2C%22protocol%22%3A%22storage%22%2C%22productSlug%22%3A%22neon%22%2C%22integrationSlug%22%3A%22neon%22%7D%5D)
 
@@ -61,11 +63,12 @@ packages/shared  What the apps share: the note blocks, every editing rule, the A
 ```
 
 - **Notes** are a list of blocks (`paragraph`, `h1`–`h3`, `bullet`, `numbered`, `todo`, `quote`, `code`, `divider`) with inline Markdown in their text, so a note converts to and from Markdown without loss. The editing rules (shortcuts, Enter, Backspace, `/` menu, paste) are pure functions in [packages/shared/src/blocks.ts](packages/shared/src/blocks.ts), tested once and reused by a future desktop client.
-- **Accounts**: passwords hashed with scrypt, the app holds a random bearer token (only its SHA-256 is stored on the server), kept in the phone's keychain. Failed sign-ins are limited to 10 per 15 minutes per email. Setup runs once: the `instance` row it inserts is the lock.
+- **Accounts**: passwords hashed with scrypt, the app holds a random bearer token (only its SHA-256 is stored on the server), kept in the phone's keychain. Failed sign-ins are limited to 10 per 15 minutes per email. Setup runs once: the `instance` row it inserts is the lock, and that first account is the admin. Others sign up with an invite code: one account each, one hour, only its SHA-256 stored; wrong codes are limited to 10 per 15 minutes per IP. `MAX_USERS` (default 100) closes sign-up, `IMAGE_QUOTA_MB` (default 8) caps each account's images: the free Neon database holds 1 GB. See [docs/capacite-hebergement.md](docs/capacite-hebergement.md).
+- **The shared server** is https://almaex-ten.vercel.app: `GLOBAL_SERVER` in [packages/shared/src/api.ts](packages/shared/src/api.ts) for the mobile app, and in [apps/desktop/src/api.rs](apps/desktop/src/api.rs) for the desktop app. For development, `EXPO_PUBLIC_GLOBAL_SERVER` (mobile) and `ALMAEX_GLOBAL_SERVER` (desktop) point them elsewhere.
 - **Planning**: tasks, goals (progress counted from their tasks) and time blocks live on your server. Outside calendars are fetched by the server (kept 10 minutes) and expanded with [ical.js](https://github.com/kewisch/ical.js); your blocks go out as an iCal feed at a private address you can renew. Overlapping items are laid out by `layoutDay` in [packages/shared/src/planning.ts](packages/shared/src/planning.ts).
 - **Systems** are a list of steps; a session (run) keeps an answer per step. Templates, scores and streaks are in [packages/shared/src/systems.ts](packages/shared/src/systems.ts).
 - **The desktop app** ports the rules it needs to Rust ([apps/desktop/src/rules.rs](apps/desktop/src/rules.rs)). Both implementations read the same fixture ([packages/shared/fixtures](packages/shared/fixtures)) in their tests, so a note written on one opens the same on the other. The system templates come from the server (`/api/templates`).
-- **Online-only for now**: the app talks to your server directly. Offline editing with sync comes later.
+- **Online-only for now**: the app talks to your server directly. An open note checks every 30 seconds (and when the app comes back to the front) whether another device changed it. Offline editing with sync comes later.
 
 ## Development
 

@@ -31,7 +31,17 @@ export const users = pgTable('users', {
   profile: jsonb('profile').$type<Profile>(),
   /** Secret part of the address of the user's iCal feed (time blocks), null until asked for. */
   calendarToken: text('calendar_token').unique(),
+  /** The server's owner: creates invite codes and manages the accounts. */
+  isAdmin: boolean('is_admin').notNull().default(false),
   createdAt: createdAt(),
+});
+
+/** Invite codes, for one account each, valid one hour; only their SHA-256 is stored. */
+export const invites = pgTable('invites', {
+  codeHash: text('code_hash').primaryKey(),
+  createdAt: createdAt(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  usedAt: timestamp('used_at', { withTimezone: true }),
 });
 
 /** Bearer tokens of the apps; only their SHA-256 is stored. */
@@ -100,7 +110,8 @@ const bytea = customType<{ data: Uint8Array }>({ dataType: () => 'bytea' });
 
 /**
  * Images put in notes, their bytes in the database: Vercel has no lasting disk.
- * shortcut: fine for resized images on Neon's free 0.5 GB; move to object storage past that.
+ * shortcut: fine for resized images on Neon's free 1 GB, with a quota per account (IMAGE_QUOTA_MB);
+ * move to object storage past that.
  */
 export const attachments = pgTable(
   'attachments',

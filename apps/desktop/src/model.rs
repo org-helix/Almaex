@@ -20,10 +20,40 @@ pub struct Profile {
 }
 
 #[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct User {
     pub name: String,
     pub email: String,
     pub profile: Option<Profile>,
+    /// The server's owner: invite codes and accounts. Older servers don't send it.
+    #[serde(default)]
+    pub is_admin: bool,
+}
+
+/// A new invite code, shown once to the admin.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Invite {
+    pub code: String,
+    pub expires_at: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUser {
+    pub id: String,
+    pub name: String,
+    pub email: String,
+    pub is_admin: bool,
+    pub image_bytes: u64,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminUsers {
+    pub users: Vec<AdminUser>,
+    pub max_users: u32,
+    pub image_quota_bytes: u64,
 }
 
 #[derive(Clone, Debug, Deserialize)]

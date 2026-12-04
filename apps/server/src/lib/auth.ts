@@ -24,7 +24,7 @@ export async function verifyPassword(password: string, stored: string): Promise<
   return timingSafeEqual(actual, expected);
 }
 
-const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
+export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
 export async function createSession(userId: string): Promise<string> {
   const token = randomBytes(32).toString('base64url');
@@ -34,7 +34,7 @@ export async function createSession(userId: string): Promise<string> {
   return token;
 }
 
-const bearer = (req: Request) => /^Bearer (\S+)$/.exec(req.headers.get('authorization') ?? '')?.[1];
+export const bearer = (req: Request) => /^Bearer (\S+)$/.exec(req.headers.get('authorization') ?? '')?.[1];
 
 export async function currentUser(req: Request): Promise<UserRow | null> {
   const token = bearer(req);
@@ -54,4 +54,4 @@ export async function deleteSession(req: Request): Promise<void> {
 }
 
 /** What the apps may see of a user: never the password hash. */
-export const toUser = ({ id, name, email, profile }: UserRow): User => ({ id, name, email, profile });
+export const toUser = ({ id, name, email, profile, isAdmin }: UserRow): User => ({ id, name, email, profile, isAdmin });

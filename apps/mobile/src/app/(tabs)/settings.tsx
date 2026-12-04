@@ -1,10 +1,11 @@
 import { router } from 'expo-router';
-import { CalendarSync, ChevronRight, LogOut, UserRound } from 'lucide-react-native';
+import { CalendarSync, ChevronRight, LogOut, ShieldCheck, UserRound } from 'lucide-react-native';
+import { useState } from 'react';
 import { Switch, View } from 'react-native';
 import { HorizonPanel, PanelText, SectionHero } from '../../components/brand';
 import { brand } from '../../lib/theme';
-import { Button, Card, Chip, Eyebrow, ListRow, Row, Screen, Txt } from '../../components/ui';
-import { useApp } from '../../lib/app';
+import { Button, Card, Chip, ErrorText, Eyebrow, Field, ListRow, Row, Screen, Txt } from '../../components/ui';
+import { ApiError, errorText, useApp } from '../../lib/app';
 import { useWide } from '../../lib/layout';
 
 export default function Settings() {
@@ -37,7 +38,9 @@ export default function Settings() {
       <View style={{ gap: 4 }}>
         <ListRow icon={UserRound} title={t.editProfile} right={chevron} onPress={() => router.push('/profile')} />
         <ListRow icon={CalendarSync} title={t.calendars} right={chevron} onPress={() => router.push('/calendars')} />
+        {user?.isAdmin && <ListRow icon={ShieldCheck} title={t.admin} right={chevron} onPress={() => router.push('/admin')} />}
       </View>
+      <PasswordCard />
       <Card>
         <Eyebrow>{t.appearance}</Eyebrow>
         {toggle(t.darkMode, colors.dark, setDark)}
@@ -81,5 +84,40 @@ export default function Settings() {
         }}
       />
     </Screen>
+  );
+}
+
+/** Changing the password: the current one first. */
+function PasswordCard() {
+  const { api, t, colors } = useApp();
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const submit = async () => {
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      await api('/api/me/password', 'POST', { current, next });
+      setCurrent('');
+      setNext('');
+      setMessage(t.passwordChanged);
+    } catch (e) {
+      setError(e instanceof ApiError && e.status === 403 ? t.wrongPassword : errorText(e, t));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card>
+      <Eyebrow>{t.changePassword}</Eyebrow>
+      <Field label={t.currentPassword} value={current} onChangeText={setCurrent} secureTextEntry autoComplete="current-password" />
+      <Field label={t.newPassword} hint={t.passwordHint} value={next} onChangeText={setNext} secureTextEntry autoComplete="new-password" />
+      <Button label={t.save} kind="secondary" onPress={submit} busy={busy} disabled={!current || next.length < 8} />
+      {!!message && <Txt color={colors.muted}>{message}</Txt>}
+      <ErrorText>{error}</ErrorText>
+    </Card>
   );
 }

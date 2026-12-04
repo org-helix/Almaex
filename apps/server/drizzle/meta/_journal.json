@@ -29,6 +29,13 @@
       "when": 1796339722407,
       "tag": "0003_note_links_images",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796353131951,
+      "tag": "0004_invites",
+      "breakpoints": true
     }
   ]
 }

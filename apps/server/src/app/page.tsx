@@ -19,8 +19,8 @@ export default async function Home() {
       </p>
       <p>
         {fr
-          ? 'Dans l’app almaex, choisissez « J’ai déjà un serveur » et saisissez cette adresse :'
-          : 'In the almaex app, choose “I already have a server” and enter this address:'}
+          ? 'Dans l’app almaex, choisissez « Héberger moi-même », puis « J’ai déjà un serveur », et saisissez cette adresse :'
+          : 'In the almaex app, choose “Host it myself”, then “I already have a server”, and enter this address:'}
       </p>
       <p>
         <code>{address}</code>
@@ -28,8 +28,8 @@ export default async function Home() {
       {!ready && (
         <small>
           {fr
-            ? 'Le premier compte créé depuis l’app devient le propriétaire de ce serveur : faites-le maintenant.'
-            : 'The first account created from the app owns this server: do it now.'}
+            ? 'Le premier compte créé depuis l’app devient l’administrateur de ce serveur : faites-le maintenant. Il pourra ensuite inviter d’autres personnes avec des codes.'
+            : 'The first account created from the app is this server’s admin: do it now. It can then invite others with codes.'}
         </small>
       )}
     </main>

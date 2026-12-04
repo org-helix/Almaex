@@ -1,5 +1,6 @@
-//! Arrival: welcome, the guide to install a server on Vercel, connecting (and creating the
-//! owner's account on a new server), then the profile questions. Same flow as the mobile app.
+//! Arrival: welcome, joining the shared almaex server with an invite code (or hosting one's
+//! own: the guide to install a server on Vercel, connecting and creating the owner's
+//! account), then the profile questions. Same flow as the mobile app.
 
 use crate::api::{self, ApiError, Client, Pending};
 use crate::i18n::tr;
@@ -25,8 +26,17 @@ enum Mode {
     Login,
 }
 
+#[derive(PartialEq)]
+enum Join {
+    Code,
+    Register,
+    Login,
+}
+
 enum Step {
     Welcome,
+    Join,
+    SelfHost,
     Install,
     Connect,
     Profile,
@@ -41,6 +51,9 @@ pub struct Arrival {
     password: String,
     check: Option<Pending<bool>>,
     submit: Option<Pending<Session>>,
+    join: Join,
+    code: String,
+    code_check: Option<Pending<serde_json::Value>>,
     level: String,
     field: String,
     subjects: String,
@@ -67,9 +80,17 @@ const GOALS: [(&str, &str, &str); 5] = [
 
 impl Arrival {
     pub fn new(server: Option<String>) -> Self {
-        let known = server.is_some();
+        let global = server.is_some() && server == api::global_server();
+        let step = match (&server, global) {
+            (_, true) => Step::Join,
+            (Some(_), false) => Step::Connect,
+            (None, _) => Step::Welcome,
+        };
         Arrival {
-            step: if known { Step::Connect } else { Step::Welcome },
+            step,
+            join: if global { Join::Login } else { Join::Code },
+            code: String::new(),
+            code_check: None,
             address: server.unwrap_or_default(),
             mode: Mode::Address,
             name: String::new(),
@@ -117,6 +138,8 @@ impl Arrival {
                 ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
                     match self.step {
                         Step::Welcome => self.welcome(ui),
+                        Step::Join => outcome = self.join(ui),
+                        Step::SelfHost => self.self_host(ui),
                         Step::Install => self.install(ui),
                         Step::Connect => outcome = self.connect(ui),
                         Step::Profile => outcome = self.questions(ui, client),
@@ -140,30 +163,37 @@ impl Arrival {
                     ui.multiply_opacity(show);
                     ui.add_space(40.0 + 12.0 * (1.0 - show));
                     ui.label(theme::eyebrow(tr(
-                        "Libre · Sans compte · Sans pistage",
-                        "Free · No account · No tracking",
+                        "Libre · Sans pub · Sans pistage",
+                        "Free · No ads · No tracking",
                     )));
                     ui.add_space(4.0);
                     brand::two_tone(ui, tr("Vos études,", "Your studies,"), tr("organisées.", "organised."), 46.0);
                     ui.add_space(10.0);
                     ui.label(
                         RichText::new(tr(
-                            "Notes, planning et systèmes de travail, sur votre propre serveur. Sans pub, sans pistage.",
-                            "Notes, planning and study systems, on your own server. No ads, no tracking.",
+                            "Notes, planning et systèmes de travail, au même endroit. Sans pub, sans pistage.",
+                            "Notes, planning and study systems, in one place. No ads, no tracking.",
                         ))
                         .size(16.0),
                     );
                     ui.add_space(28.0);
                     ui.horizontal(|ui| {
-                        if theme::primary_button(ui, tr("Installer mon serveur", "Install my server")).clicked() {
-                            self.step = Step::Install;
+                        if theme::primary_button(ui, tr("Rejoindre almaex", "Join almaex")).clicked() {
+                            self.error = None;
+                            self.step = Step::Join;
                         }
-                        if theme::ghost_button(ui, tr("J’ai déjà un serveur", "I already have a server")).clicked() {
-                            self.step = Step::Connect;
+                        if theme::ghost_button(ui, tr("Héberger moi-même", "Host it myself")).clicked() {
+                            self.step = Step::SelfHost;
                         }
                     });
                     ui.add_space(6.0);
-                    ui.label(theme::muted(tr("Gratuit, environ 3 minutes", "Free, about 3 minutes")).size(12.5));
+                    ui.label(
+                        theme::muted(tr(
+                            "Avec un code d’invitation, prêt en une minute",
+                            "With an invite code, ready in a minute",
+                        ))
+                        .size(12.5),
+                    );
                 },
             );
         });
@@ -239,17 +269,8 @@ impl Arrival {
                 Err(e) => self.error = Some(e.message()),
             }
         }
-        if let Some(result) = self.submit.as_ref().and_then(Pending::poll) {
-            self.submit = None;
-            match result {
-                Ok(session) => {
-                    return Some(Outcome::SignedIn(
-                        api::normalize_server(&self.address),
-                        session,
-                    ));
-                }
-                Err(e) => self.error = Some(e.message()),
-            }
+        if let Some(outcome) = self.signed_in() {
+            return Some(outcome);
         }
 
         ui.label(theme::title(tr(
@@ -342,6 +363,184 @@ impl Arrival {
             ui.spinner();
         }
         ui::error(ui, &self.error);
+        None
+    }
+
+    /// The session asked for by `connect` or `join`, once it arrives.
+    fn signed_in(&mut self) -> Option<Outcome> {
+        let result = self.submit.as_ref().and_then(Pending::poll)?;
+        self.submit = None;
+        match result {
+            Ok(session) => Some(Outcome::SignedIn(
+                api::normalize_server(&self.address),
+                session,
+            )),
+            Err(e) => {
+                self.error = Some(e.message());
+                None
+            }
+        }
+    }
+
+    fn self_host(&mut self, ui: &mut egui::Ui) {
+        ui.label(theme::title(tr("Votre propre serveur", "Your own server")));
+        ui.label(tr(
+            "Gratuit sur votre compte Vercel. Vos données restent chez vous, sans code d’invitation.",
+            "Free on your Vercel account. Your data stays yours, no invite code needed.",
+        ));
+        ui.add_space(16.0);
+        if theme::primary_button(ui, tr("Installer mon serveur", "Install my server")).clicked() {
+            self.step = Step::Install;
+        }
+        ui.label(
+            theme::muted(tr("Gratuit, environ 3 minutes", "Free, about 3 minutes")).size(12.5),
+        );
+        ui.add_space(8.0);
+        if theme::ghost_button(ui, tr("J’ai déjà un serveur", "I already have a server")).clicked()
+        {
+            self.step = Step::Connect;
+        }
+        if theme::ghost_button(ui, tr("← Retour", "← Back")).clicked() {
+            self.step = Step::Welcome;
+        }
+    }
+
+    /// Joining the shared server: an invite code, then the account; or signing in.
+    fn join(&mut self, ui: &mut egui::Ui) -> Option<Outcome> {
+        let ctx = ui.ctx().clone();
+        ui.label(theme::title(tr("Rejoindre almaex", "Join almaex")));
+        let Some(server) = api::global_server() else {
+            ui.label(tr(
+                "Le serveur almaex n’est pas encore ouvert. Hébergez le vôtre en attendant.",
+                "The almaex server isn’t open yet. Host your own in the meantime.",
+            ));
+            ui.add_space(12.0);
+            if theme::primary_button(ui, tr("Héberger moi-même", "Host it myself")).clicked() {
+                self.step = Step::SelfHost;
+            }
+            return None;
+        };
+        if let Some(result) = self.code_check.as_ref().and_then(Pending::poll) {
+            self.code_check = None;
+            match result {
+                Ok(_) => self.join = Join::Register,
+                Err(e) => self.error = Some(e.message()),
+            }
+        }
+        if let Some(outcome) = self.signed_in() {
+            return Some(outcome);
+        }
+        let busy = self.code_check.is_some() || self.submit.is_some();
+        ui.add_space(12.0);
+        if self.join == Join::Code {
+            ui.label(theme::muted(tr(
+                "Saisissez le code d’invitation qu’on vous a donné. Il est valable une heure.",
+                "Enter the invite code you were given. It is valid for one hour.",
+            )));
+            let r = ui::field(
+                ui,
+                tr("Code d’invitation", "Invite code"),
+                &mut self.code,
+                "K7QXM-3RTPW",
+            );
+            ui.add_space(12.0);
+            let go = theme::primary_button(ui, tr("Continuer", "Continue")).clicked()
+                || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+            if go && !busy && !self.code.trim().is_empty() {
+                self.error = None;
+                let client = Client::new(&server, None);
+                let body = json!({ "code": self.code.trim() });
+                self.code_check = Some(api::spawn(&ctx, move || {
+                    client.post("/api/invites/check", &body)
+                }));
+            }
+        } else {
+            let register = self.join == Join::Register;
+            ui.label(
+                RichText::new(if register {
+                    tr("Créez votre compte", "Create your account")
+                } else {
+                    tr("Connectez-vous", "Sign in")
+                })
+                .family(theme::display())
+                .size(19.0)
+                .color(pal().text),
+            );
+            if register {
+                ui::field(ui, tr("Prénom", "First name"), &mut self.name, "");
+            }
+            ui::field(ui, tr("E-mail", "Email"), &mut self.email, "");
+            let pw = ui::password(ui, tr("Mot de passe", "Password"), &mut self.password);
+            if register {
+                ui.label(theme::muted(tr(
+                    "8 caractères minimum",
+                    "At least 8 characters",
+                )));
+                ui.add_space(6.0);
+                ui.label(theme::muted(tr(
+                    "Vos notes et votre planning sont conservés sur le serveur almaex, géré par son administrateur. Il peut supprimer votre compte à votre demande.",
+                    "Your notes and planning are kept on the almaex server, run by its administrator. They can delete your account if you ask.",
+                )).size(12.0));
+            }
+            ui.add_space(12.0);
+            let ready = !self.email.is_empty()
+                && if register {
+                    self.password.chars().count() >= 8 && !self.name.trim().is_empty()
+                } else {
+                    !self.password.is_empty()
+                };
+            let label = if register {
+                tr("Créer mon compte", "Create my account")
+            } else {
+                tr("Se connecter", "Sign in")
+            };
+            let go = ui
+                .add_enabled_ui(ready && !busy, |ui| theme::primary_button(ui, label))
+                .inner
+                .clicked()
+                || (pw.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && ready);
+            if go && !busy {
+                self.error = None;
+                self.address = server.clone();
+                let client = Client::new(&server, None);
+                let (path, body) = if register {
+                    (
+                        "/api/auth/register",
+                        json!({ "code": self.code.trim(), "name": self.name.trim(), "email": self.email.trim(), "password": self.password }),
+                    )
+                } else {
+                    (
+                        "/api/auth/login",
+                        json!({ "email": self.email.trim(), "password": self.password }),
+                    )
+                };
+                self.submit = Some(api::spawn(&ctx, move || client.post(path, &body)));
+            }
+        }
+        if busy {
+            ui.spinner();
+        }
+        ui::error(ui, &self.error);
+        ui.add_space(8.0);
+        let (switch, next) = if self.join == Join::Login {
+            (
+                tr("Je n’ai pas de compte", "I don’t have an account"),
+                Join::Code,
+            )
+        } else {
+            (
+                tr("J’ai déjà un compte", "I already have an account"),
+                Join::Login,
+            )
+        };
+        if theme::ghost_button(ui, switch).clicked() && !busy {
+            self.error = None;
+            self.join = next;
+        }
+        if theme::ghost_button(ui, tr("← Retour", "← Back")).clicked() && !busy {
+            self.error = None;
+            self.step = Step::Welcome;
+        }
         None
     }
 

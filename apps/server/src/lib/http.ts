@@ -67,3 +67,15 @@ export function uuidParam(value: string | undefined): string {
   if (!z.uuid().safeParse(value).success) throw new HttpError(404, 'Not found');
   return value!;
 }
+
+/** A route for the server's owner only. */
+export const adminOnly =
+  (handler: (req: Request, user: UserRow, params: Record<string, string>) => Promise<unknown>) =>
+  authed((req, user, params) => {
+    if (!user.isAdmin) throw new HttpError(403, 'Admin only');
+    return handler(req, user, params);
+  });
+
+/** The caller's IP as Vercel gives it (the first of x-forwarded-for). */
+export const clientIp = (req: Request): string =>
+  req.headers.get('x-forwarded-for')?.split(',')[0]!.trim() || 'unknown';

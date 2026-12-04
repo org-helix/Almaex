@@ -36,6 +36,24 @@ impl ApiError {
                 "This server already has an owner. Sign in instead.",
             )
             .into(),
+            ApiError::Status(410, _) => tr(
+                "Code invalide ou expiré. Demandez-en un nouveau.",
+                "Invalid or expired code. Ask for a new one.",
+            )
+            .into(),
+            ApiError::Status(422, _) => tr(
+                "Cet e-mail a déjà un compte. Connectez-vous.",
+                "This email already has an account. Sign in instead.",
+            )
+            .into(),
+            ApiError::Status(503, _) => {
+                tr("Le serveur est complet pour le moment.", "The server is full for now.").into()
+            }
+            ApiError::Status(507, _) => tr(
+                "Votre espace pour les images est plein. Supprimez des images pour en ajouter.",
+                "Your image space is full. Delete images to add more.",
+            )
+            .into(),
             ApiError::Status(429, _) => {
                 tr("Trop d’essais. Réessayez dans 15 minutes.", "Too many attempts. Try again in 15 minutes.").into()
             }
@@ -45,6 +63,19 @@ impl ApiError {
 }
 
 pub type Result<T> = std::result::Result<T, ApiError>;
+
+/// The shared almaex server, same as `GLOBAL_SERVER` in packages/shared. The
+/// `ALMAEX_GLOBAL_SERVER` variable overrides it, at build or run time (development).
+const GLOBAL_SERVER: &str = "https://almaex-ten.vercel.app";
+
+pub fn global_server() -> Option<String> {
+    std::env::var("ALMAEX_GLOBAL_SERVER")
+        .ok()
+        .or(option_env!("ALMAEX_GLOBAL_SERVER").map(str::to_owned))
+        .or(Some(GLOBAL_SERVER.to_owned()))
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| normalize_server(&s))
+}
 
 /// A call in flight. `poll` gives its result once, when it has arrived.
 pub struct Pending<T>(Receiver<Result<T>>);

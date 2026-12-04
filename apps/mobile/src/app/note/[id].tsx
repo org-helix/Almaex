@@ -22,7 +22,7 @@ import { radius, space, type } from '../../lib/theme';
 
 type Draft = { title: string; blocks: Block[] };
 const SAVE_DELAY_MS = 800;
-const CHECK_MS = 2000;
+const CHECK_MS = 30_000;
 
 /** A note, saved automatically shortly after each change (online-only for now). */
 export default function NoteScreen() {
@@ -50,7 +50,8 @@ export default function NoteScreen() {
       .catch(() => {});
   }, [api, id]);
 
-  // Every 2 s, while nothing is waiting to be saved: has another device changed the note?
+  // Every 30 s, and on coming back to the app, while nothing is waiting to be saved: has
+  // another device changed the note? Not more often: on the shared server each check counts.
   // shortcut: fetches the whole note each time, fine for text; a "changed since" route would
   // spare big drawings.
   const edited = useRef(0);
@@ -59,7 +60,7 @@ export default function NoteScreen() {
     draftRef.current = draft;
   }, [draft]);
   useEffect(() => {
-    const check = setInterval(() => {
+    const check = () => {
       if (!draftRef.current || unsaved.current || status !== 'saved' || AppState.currentState !== 'active') return;
       const sent = Date.now();
       api<Note>(`/api/notes/${id}`)
@@ -74,8 +75,13 @@ export default function NoteScreen() {
           setDraft({ title: note.title, blocks: blocks.map((b, i) => ({ ...b, id: local.blocks[i]?.id ?? b.id })) });
         })
         .catch(() => {});
-    }, CHECK_MS);
-    return () => clearInterval(check);
+    };
+    const timer = setInterval(check, CHECK_MS);
+    const sub = AppState.addEventListener('change', (state) => state === 'active' && check());
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+    };
   }, [api, id, status]);
 
   /** Sends the latest draft; saves run one after another, so the last one wins. */
