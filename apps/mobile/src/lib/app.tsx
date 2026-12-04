@@ -61,6 +61,14 @@ interface App {
   t: (typeof dictionaries)[Lang];
   colors: Palette;
   api: <T = unknown>(path: string, method?: Method, body?: unknown) => Promise<T>;
+  /** A call whose body or answer isn't JSON (images): the response as it comes. */
+  fetchRaw: (path: string, init?: { method?: Method; body?: Blob; contentType?: string }) => Promise<Response>;
+  /** Moving decorations (the menu's water, the timer's ripples); off saves battery. */
+  motion: boolean;
+  setMotion: (on: boolean) => void;
+  /** The tablet menu on the right of the screen instead of the left. */
+  menuRight: boolean;
+  setMenuRight: (right: boolean) => void;
   signIn: (server: string, token: string, user: User) => Promise<void>;
   signOut: () => Promise<void>;
   setUser: (user: User) => void;
@@ -84,14 +92,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [lang, setLangState] = useState<Lang>(systemLang());
   const [isDark, setDarkState] = useState(true);
+  const [motion, setMotionState] = useState(true);
+  const [menuRight, setMenuRightState] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   // Start: read what was saved, then fetch the user (online-only for now).
   useEffect(() => {
     (async () => {
-      const [s, tk, l, th] = await Promise.all(['server', 'token', 'lang', 'theme'].map(store.get));
+      const [s, tk, l, th, mo, menu] = await Promise.all(['server', 'token', 'lang', 'theme', 'motion', 'menu'].map(store.get));
       if (l === 'fr' || l === 'en') setLangState(l);
       if (th) setDarkState(th !== 'light');
+      setMotionState(mo !== 'off');
+      setMenuRightState(menu === 'right');
       setServer(s);
       setToken(tk);
       if (!s || !tk) return setStatus('signedOut');
@@ -132,6 +144,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
           throw e;
         }
       },
+      fetchRaw: async (path, init = {}) => {
+        if (!server) throw new ApiError(0, 'unreachable');
+        let res: Response;
+        try {
+          res = await fetch(server + path, {
+            method: init.method ?? 'GET',
+            headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(init.contentType ? { 'content-type': init.contentType } : {}) },
+            body: init.body,
+          });
+        } catch {
+          throw new ApiError(0, 'unreachable');
+        }
+        if (res.status === 401) await signOutLocal();
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new ApiError(res.status, (data as { error?: string }).error ?? `HTTP ${res.status}`);
+        }
+        return res;
+      },
+      motion,
+      setMotion: (on) => {
+        setMotionState(on);
+        store.set('motion', on ? 'on' : 'off');
+      },
+      menuRight,
+      setMenuRight: (right) => {
+        setMenuRightState(right);
+        store.set('menu', right ? 'right' : 'left');
+      },
       signIn: async (s, tk, u) => {
         await Promise.all([store.set('server', s), store.set('token', tk)]);
         setServer(s);
@@ -157,7 +198,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setAttempt((n) => n + 1);
       },
     }),
-    [status, server, token, user, lang, isDark, signOutLocal],
+    [status, server, token, user, lang, isDark, motion, menuRight, signOutLocal],
   );
 
   return <Context.Provider value={value}>{children}</Context.Provider>;

@@ -1,5 +1,5 @@
 import { Redirect, router, Tabs } from 'expo-router';
-import { CalendarDays, CalendarSync, FileText, Repeat, Settings, type LucideIcon } from 'lucide-react-native';
+import { CalendarDays, CalendarSync, FileText, Repeat, Settings, Waypoints, type LucideIcon } from 'lucide-react-native';
 import { SideBar } from '../../components/nav/SideBar';
 import { IconButton } from '../../components/ui';
 import type { ColorValue } from 'react-native';
@@ -14,7 +14,7 @@ const icon = (Icon: LucideIcon) =>
   };
 
 export default function TabsLayout() {
-  const { colors, t, status } = useApp();
+  const { colors, t, status, menuRight } = useApp();
   const wide = useWide();
   // Opened by a link or a reload: the start screen loads the session (or asks to sign in) first.
   if (status !== 'ready') return <Redirect href="/" />;
@@ -27,11 +27,12 @@ export default function TabsLayout() {
         tabBarLabelStyle: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 16 },
         tabBarActiveTintColor: colors.accent,
         tabBarInactiveTintColor: colors.muted,
-        tabBarPosition: wide ? 'left' : 'bottom',
+        tabBarPosition: wide ? (menuRight ? 'right' : 'left') : 'bottom',
         sceneStyle: { backgroundColor: colors.canvas },
       }}
     >
       <Tabs.Screen name="notes" options={{ title: t.tabNotes, headerShown: false, tabBarIcon: icon(FileText) }} />
+      <Tabs.Screen name="graph" options={{ title: t.tabGraph, tabBarIcon: icon(Waypoints) }} />
       <Tabs.Screen
         name="planning"
         options={{

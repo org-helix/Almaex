@@ -47,7 +47,6 @@ impl SettingsPage {
                     tr("Réglages", "Settings"),
                     tr("Votre espace,", "Your space,"),
                     tr("vos données.", "your data."),
-                    crate::brand::Card::Sunset,
                 );
                 ui.set_max_width(640.0);
                 ui::card(ui, |ui| {

@@ -32,20 +32,22 @@ fn template_icon(template: Option<&str>) -> Icon {
     }
 }
 
-/// A plain block seen from three-quarters, its icon on the front face; `lift` raises it.
+/// A cube seen from three-quarters, its icon on the front face; `lift` raises it.
 fn cuboid(painter: &egui::Painter, rect: Rect, icon: Icon, lift: f32) {
     let [top, left, right, edge] = theme::cube_faces();
     let k = rect.width() / 200.0;
-    let h = 0.55;
-    let base = rect.top() + 78.0 * k - 6.0 * lift;
+    // A unit edge of 90 (of the 200 wide square): from the top back corner (10) to the
+    // bottom front one (190), the cube fills the square.
+    let (h, u) = (1.0, 90.0 * k);
+    let base = rect.top() + 100.0 * k - 6.0 * lift;
     let iso = |x: f32, y: f32, z: f32| {
         pos2(
-            rect.center().x + (x - y) * 0.866 * 100.0 * k,
-            base + ((x + y) * 0.5 - z) * 100.0 * k,
+            rect.center().x + (x - y) * 0.866 * u,
+            base + ((x + y) * 0.5 - z) * u,
         )
     };
     // Ground shadow, smaller when lifted.
-    let ground = pos2(rect.center().x, rect.top() + 178.0 * k);
+    let ground = pos2(rect.center().x, rect.top() + 190.0 * k);
     painter.add(Shape::ellipse_filled(
         ground,
         vec2(70.0 * k * (1.0 - 0.18 * lift), 7.0 * k),
@@ -93,7 +95,7 @@ fn cuboid(painter: &egui::Painter, rect: Rect, icon: Icon, lift: f32) {
         iso(0.5, 1.0, h / 2.0),
         egui::Align2::CENTER_CENTER,
         icon.unicode().to_string(),
-        egui::FontId::new(34.0 * k, theme::icons()),
+        egui::FontId::new(44.0 * k, theme::icons()),
         theme::ink_of("accent"),
     );
 }
@@ -247,7 +249,7 @@ impl Systems {
         let c = pal();
         let systems = self.systems.data.clone().unwrap_or_default();
         egui::ScrollArea::vertical().id_salt("shelf").show(ui, |ui| {
-            crate::brand::section_hero(ui, tr("Systèmes", "Systems"), tr("Vos méthodes,", "Your methods,"), tr("qui progressent.", "getting better."), crate::brand::Card::Sunset);
+            crate::brand::section_hero(ui, tr("Systèmes", "Systems"), tr("Vos méthodes,", "Your methods,"), tr("qui progressent.", "getting better."));
             ui.label(theme::muted(tr(
                 "Des méthodes à suivre étape par étape. Chaque session garde vos réponses, et vos résultats se suivent dans le temps.",
                 "Methods to follow step by step. Each session keeps your answers, and your results show over time.",

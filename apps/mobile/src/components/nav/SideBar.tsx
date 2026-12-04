@@ -1,11 +1,20 @@
 /**
  * The tab bar of wide screens: a floating panel on the left, off the edges, with the app's
- * name on top and Settings at the bottom. A red mark slides to the open section.
+ * name on top and Settings at the bottom. A red mark slides to the open section, and water
+ * rests at the bottom, its surface always moving (as on the computer).
  */
 import type { BottomTabBarProps } from 'expo-router/build/layouts/Tabs';
 import { useEffect, useState } from 'react';
 import { Image, Pressable, View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, {
+  useAnimatedProps,
+  useAnimatedStyle,
+  useFrameCallback,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import Svg, { Path } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../../lib/app';
 import { motion, radius, space } from '../../lib/theme';
@@ -83,8 +92,10 @@ export function SideBar({ state, descriptors, emitter, navigateToTab }: BottomTa
         padding: space(3),
         borderRadius: radius.lg,
         backgroundColor: colors.panel,
+        overflow: 'hidden',
       }}
     >
+      <Water />
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(2), padding: space(2), marginBottom: space(4) }}>
         <Image source={require('../../../assets/icon.png')} style={{ width: 32, height: 32 }} accessibilityIgnoresInvertColors />
         <Txt variant="titleS">{t.appName}</Txt>
@@ -102,6 +113,52 @@ export function SideBar({ state, descriptors, emitter, navigateToTab }: BottomTa
           style={[{ position: 'absolute', left: 0, top: 12, width: 3, height: ITEM - 24, borderRadius: 2, backgroundColor: colors.ink.accent, zIndex: 1 }, mark]}
         />
       </View>
+    </View>
+  );
+}
+
+const WATER = 72;
+const AnimatedPath = Animated.createAnimatedComponent(Path);
+
+/** A wave across `w`, its rest line at `level` from the top, as an SVG path (filled to the bottom, or the line alone). */
+function wave(w: number, level: number, t: number, closed: boolean) {
+  'worklet';
+  let d = '';
+  for (let x = 0; ; x = Math.min(w, x + 4)) {
+    const y = level + 5 * (0.6 * Math.sin(x * 0.09 + t * 3) + 0.4 * Math.sin(x * 0.17 - t * 2.1));
+    d += `${x === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`;
+    if (x >= w) break;
+  }
+  return closed ? `${d} L${w} ${WATER} L0 ${WATER} Z` : d;
+}
+
+/** Two waves at the bottom of the menu, one behind the other, and a bright crest. */
+function Water() {
+  const { colors, motion } = useApp();
+  const still = useReducedMotion() || !motion;
+  const [width, setWidth] = useState(0);
+  const t = useSharedValue(0);
+  const frames = useFrameCallback((frame) => {
+    t.value = frame.timeSinceFirstFrame / 1000;
+  }, false);
+  // Turned off in Settings (or by the system): the waves stand still, and cost nothing.
+  useEffect(() => frames.setActive(!still), [frames, still]);
+  const back = useAnimatedProps(() => ({ d: wave(width, 34, t.value * 0.8 + 1.7, true) }));
+  const front = useAnimatedProps(() => ({ d: wave(width, 38, t.value, true) }));
+  const crest = useAnimatedProps(() => ({ d: wave(width, 38, t.value, false) }));
+  return (
+    <View
+      pointerEvents="none"
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+      style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: WATER }}
+    >
+      {width > 0 && (
+        <Svg width={width} height={WATER}>
+          <AnimatedPath animatedProps={back} fill={colors.accent} fillOpacity={0.1} />
+          <AnimatedPath animatedProps={front} fill={colors.accent} fillOpacity={0.2} />
+          <AnimatedPath animatedProps={crest} fill="none" stroke={colors.ink.accent} strokeOpacity={0.35} strokeWidth={1.5} />
+        </Svg>
+      )}
     </View>
   );
 }

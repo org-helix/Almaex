@@ -71,9 +71,21 @@ pub struct Output {
     pub open: Option<String>,
     /// "Insert an image" was chosen in text segment n: an image goes after it.
     pub add_image_after: Option<usize>,
+    /// A [[link]] is being written at the caret: titles to suggest are wanted.
+    pub linking: bool,
 }
 
-/// Draws the segments.
+/// The note titles offered while a [[link]] is written, as last left: the one picked with
+/// the arrows, and the link they were closed for (Escape).
+#[derive(Clone, Copy, Default)]
+struct Suggest {
+    selected: usize,
+    closed_at: Option<usize>,
+    /// Drawn last frame.
+    shown: bool,
+}
+
+/// Draws the segments. `titles`: the notes a [[link]] can point to, offered as it is written.
 pub fn show(
     ui: &mut egui::Ui,
     segments: &mut Vec<Segment>,
@@ -81,9 +93,11 @@ pub fn show(
     serif: bool,
     images: &mut media::Images,
     client: &Client,
+    titles: &[&str],
 ) -> Output {
     apply_focus(ui);
     let mut changed = false;
+    let mut linking = false;
     let mut open = None;
     let mut add_image_after = None;
     let mut remove = None;
@@ -97,6 +111,46 @@ pub fn show(
                 let focused = ui.memory(|m| m.has_focus(id));
                 if focused && let Some(action) = shortcut(ui) {
                     changed |= apply(ui.ctx(), id, text, action);
+                }
+                // Titles for the [[link]] at the caret: the arrows, Enter or Tab and Escape
+                // go to the list before the text sees them.
+                let key = id.with("suggest");
+                let mut sug: Suggest = ui.data(|d| d.get_temp(key)).unwrap_or_default();
+                let query = |text: &str, at: Option<(usize, usize)>| {
+                    at.filter(|(a, b)| a == b)
+                        .and_then(|(a, _)| link_query(text, a).map(|(from, q)| (from, a, q)))
+                };
+                if focused
+                    && let Some((from, at, q)) = query(text, selection(ui.ctx(), id))
+                    && sug.closed_at != Some(from)
+                {
+                    let found = suggest(titles, &q);
+                    if !found.is_empty() {
+                        use egui::{Key, Modifiers};
+                        let n = found.len();
+                        let mut pick = None;
+                        ui.input_mut(|i| {
+                            if i.consume_key(Modifiers::NONE, Key::ArrowDown) {
+                                sug.selected = (sug.selected + 1) % n;
+                            }
+                            if i.consume_key(Modifiers::NONE, Key::ArrowUp) {
+                                sug.selected = (sug.selected + n - 1) % n;
+                            }
+                            if i.consume_key(Modifiers::NONE, Key::Escape) {
+                                sug.closed_at = Some(from);
+                            }
+                            if i.consume_key(Modifiers::NONE, Key::Enter)
+                                || i.consume_key(Modifiers::NONE, Key::Tab)
+                            {
+                                pick = Some(found[sug.selected.min(n - 1)]);
+                            }
+                        });
+                        if let Some(title) = pick {
+                            let caret = complete(text, from, at, title);
+                            set_caret(ui.ctx(), id, caret);
+                            changed = true;
+                        }
+                    }
                 }
                 // The lines under the caret (or the selection) show their Markdown signs.
                 let active = focused
@@ -117,6 +171,41 @@ pub fn show(
                     .layouter(&mut layouter)
                     .show(ui);
                 changed |= output.response.changed();
+                // The list of titles under the caret, filtered by what is typed. A click on it
+                // takes the focus from the text first: the list stays for that click.
+                let clicking =
+                    sug.shown && ui.input(|i| i.pointer.any_down() || i.pointer.any_released());
+                let caret_at = (focused || clicking)
+                    .then(|| {
+                        output
+                            .cursor_range
+                            .map(|r| (r.primary.index.0, r.secondary.index.0))
+                            .or_else(|| selection(ui.ctx(), id))
+                    })
+                    .flatten();
+                sug.shown = false;
+                if let Some((from, at, q)) = query(text, caret_at) {
+                    linking = true;
+                    if sug.closed_at.is_some_and(|c| c != from) {
+                        sug.closed_at = None;
+                    }
+                    let found = suggest(titles, &q);
+                    sug.selected = sug.selected.min(found.len().saturating_sub(1));
+                    if sug.closed_at.is_none() && !found.is_empty() {
+                        sug.shown = true;
+                        let caret = output.galley.pos_from_cursor(egui::text::CCursor::new(at));
+                        let below = output.galley_pos + caret.left_bottom().to_vec2();
+                        if let Some(title) = suggestions(ui, id, below, &found, sug.selected) {
+                            // The caret comes back once this click is over.
+                            focus(ui, i, complete(text, from, at, title));
+                            sug.shown = false;
+                            changed = true;
+                        }
+                    }
+                } else {
+                    sug = Suggest::default();
+                }
+                ui.data_mut(|d| d.insert_temp(key, sug));
                 // The caret moved to another line: lay the text out again for it.
                 let now = output
                     .response
@@ -256,7 +345,97 @@ pub fn show(
         changed,
         open,
         add_image_after,
+        linking,
     }
+}
+
+/// The [[link]] being written at char `at`, on its line and not closed before the caret:
+/// the char where its title starts, and the title typed so far.
+fn link_query(text: &str, at: usize) -> Option<(usize, String)> {
+    let (start, _) = line_at(text, at);
+    let before: Vec<char> = text.chars().skip(start).take(at - start).collect();
+    let open = (0..before.len().saturating_sub(1))
+        .rev()
+        .find(|&k| before[k] == '[' && before[k + 1] == '[')?;
+    let typed: String = before[open + 2..].iter().collect();
+    (!typed.contains(['[', ']']) && typed.chars().count() <= 100)
+        .then_some((start + open + 2, typed))
+}
+
+/// Titles for what is typed, best first: those that start with it, then those that hold it,
+/// then those that hold its letters in order (case ignored). Eight at most.
+fn suggest<'a>(titles: &[&'a str], typed: &str) -> Vec<&'a str> {
+    let typed = typed.trim().to_lowercase();
+    let mut found: Vec<(u8, &str)> = titles
+        .iter()
+        .filter(|t| !t.trim().is_empty())
+        .filter_map(|&t| {
+            let low = t.to_lowercase();
+            let rank = if low.starts_with(&typed) {
+                0
+            } else if low.contains(&typed) {
+                1
+            } else {
+                let mut rest = low.chars();
+                if !typed.chars().all(|c| rest.any(|x| x == c)) {
+                    return None;
+                }
+                2
+            };
+            Some((rank, t))
+        })
+        .collect();
+    found.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.len().cmp(&b.1.len())));
+    found.dedup_by(|a, b| a.1.eq_ignore_ascii_case(b.1));
+    found.into_iter().take(8).map(|(_, t)| t).collect()
+}
+
+/// The title typed from char `from` to the caret `at` replaced by `title`, the link closed
+/// (unless `]]` already follows): where the caret goes, after the link.
+fn complete(text: &mut String, from: usize, at: usize, title: &str) -> usize {
+    let chars: Vec<char> = text.chars().collect();
+    let closed = chars[at..].starts_with(&[']', ']']);
+    let rest: String = chars[at..].iter().collect();
+    *text =
+        chars[..from].iter().collect::<String>() + title + if closed { "" } else { "]]" } + &rest;
+    from + title.chars().count() + 2
+}
+
+fn set_caret(ctx: &egui::Context, id: egui::Id, at: usize) {
+    let mut state = egui::text_edit::TextEditState::load(ctx, id).unwrap_or_default();
+    let at = egui::text::CCursor::new(at);
+    state
+        .cursor
+        .set_char_range(Some(egui::text::CCursorRange::one(at)));
+    state.store(ctx, id);
+}
+
+/// The titles offered, in a list under the caret at `at`: the one clicked.
+fn suggestions<'a>(
+    ui: &egui::Ui,
+    id: egui::Id,
+    at: egui::Pos2,
+    found: &[&'a str],
+    selected: usize,
+) -> Option<&'a str> {
+    let mut picked = None;
+    egui::Area::new(id.with("suggestions"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(at + vec2(0.0, 4.0))
+        .show(ui.ctx(), |ui| {
+            egui::Frame::menu(ui.style()).show(ui, |ui| {
+                ui.set_width(280.0);
+                for (k, &title) in found.iter().enumerate() {
+                    let row = egui::Button::selectable(k == selected, title)
+                        .truncate()
+                        .min_size(vec2(280.0, 0.0));
+                    if ui.add(row).clicked() {
+                        picked = Some(title);
+                    }
+                }
+            });
+        });
+    picked
 }
 
 /// The title of the [[link]] at char `at`, if there is one (its brackets included).
@@ -922,5 +1101,40 @@ mod server {
             rules::blocks_to_markdown(&after.blocks),
             rules::blocks_to_markdown(&before.blocks)
         );
+    }
+
+    #[test]
+    fn suggests_titles_for_the_link_being_written() {
+        // The caret right after "[[Ch": the title starts at 7.
+        assert_eq!(link_query("Voir [[Ch", 9), Some((7, "Ch".into())));
+        assert_eq!(link_query("a\n[[", 4), Some((4, String::new())));
+        assert_eq!(
+            link_query("[[Fin]] et", 10),
+            None,
+            "closed before the caret"
+        );
+        assert_eq!(link_query("[[a\nb", 5), None, "on another line");
+
+        let titles = [
+            "Physique",
+            "Chapitre 2",
+            "Révisions chapitre",
+            "chapitre 2",
+            "Maths",
+        ];
+        assert_eq!(
+            suggest(&titles, "chap"),
+            ["Chapitre 2", "Révisions chapitre"],
+            "starts with first, the same title once"
+        );
+        assert_eq!(suggest(&titles, "pq"), ["Physique"], "letters in order");
+        assert_eq!(suggest(&titles, "").len(), 4);
+
+        let mut text = "Voir [[Ch".to_owned();
+        assert_eq!(complete(&mut text, 7, 9, "Chapitre 2"), 19);
+        assert_eq!(text, "Voir [[Chapitre 2]]");
+        let mut text = "[[Ch]] ok".to_owned();
+        assert_eq!(complete(&mut text, 2, 4, "Chapitre 2"), 14);
+        assert_eq!(text, "[[Chapitre 2]] ok", "]] already there");
     }
 }

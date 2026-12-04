@@ -8,7 +8,7 @@ use crate::drawing;
 use crate::editor::{self, Segment};
 use crate::i18n::tr;
 use crate::media;
-use crate::model::{Folder, FolderContent, Note, NoteSummary, TrashedNote};
+use crate::model::{Folder, FolderContent, Note, NoteGraph, NoteSummary, TrashedNote};
 use crate::rules;
 use crate::tf;
 use crate::theme::{self, pal};
@@ -66,6 +66,9 @@ pub struct Notes {
     /// A [[link]] clicked: its title, and the note it names once found.
     following: Option<(String, Pending<Value>)>,
     images: media::Images,
+    /// Every note's title, read again each time a [[link]] is started, to suggest them.
+    titles: Load<NoteGraph>,
+    linking: bool,
     /// Where the three columns were last drawn, to drop a column dragged onto another.
     column_rects: [egui::Rect; 3],
 }
@@ -86,6 +89,8 @@ impl Default for Notes {
             confirm: None,
             following: None,
             images: media::Images::default(),
+            titles: Load::default(),
+            linking: false,
             column_rects: [egui::Rect::NOTHING; 3],
         }
     }
@@ -225,11 +230,6 @@ impl Notes {
             tr("Notes", "Notes"),
             tr("Vos notes,", "Your notes,"),
             tr("bien rangées.", "neatly kept."),
-            if self.open.is_some() {
-                crate::brand::Card::Focus
-            } else {
-                crate::brand::Card::Hidden
-            },
         );
         // The columns in the user's order; drag a gap to resize them, a grip to move one.
         let height = ui.available_height();
@@ -1023,6 +1023,15 @@ impl Notes {
                             editor::focus(ui, i, 0);
                         }
                         ui.add_space(8.0);
+                        self.titles.poll();
+                        let titles: Vec<&str> = self
+                            .titles
+                            .data
+                            .iter()
+                            .flat_map(|g| &g.notes)
+                            .filter(|n| n.id != open.id)
+                            .map(|n| n.title.as_str())
+                            .collect();
                         let out = editor::show(
                             ui,
                             &mut open.segments,
@@ -1030,7 +1039,14 @@ impl Notes {
                             serif,
                             &mut self.images,
                             env.client,
+                            &titles,
                         );
+                        if out.linking && !self.linking {
+                            let c = env.client.clone();
+                            self.titles
+                                .start(api::spawn(&ctx, move || c.get("/api/notes/graph")));
+                        }
+                        self.linking = out.linking;
                         link = out.open;
                         if let Some(after) = out.add_image_after
                             && open.adding_image.is_none()

@@ -1,21 +1,24 @@
-import { blocksToMarkdown, newBlock, type Block, type Note } from '@helix-study/shared';
-import { Stack, useLocalSearchParams } from 'expo-router';
-import { Share as ShareIcon } from 'lucide-react-native';
+import { blocksToMarkdown, newBlock, noteLinks, type Block, type Note, type NoteGraph } from '@helix-study/shared';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { FileText, ImagePlus, Link2, Share as ShareIcon } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
   Share,
   TextInput,
   View,
 } from 'react-native';
 import { BlockEditor } from '../../components/BlockEditor';
+import { pickAndSendImage } from '../../components/NoteImage';
 import { Button, ErrorText, IconButton, Txt } from '../../components/ui';
 import { errorText, useApp } from '../../lib/app';
-import { space, type } from '../../lib/theme';
+import { shareNotePdf } from '../../lib/pdf';
+import { radius, space, type } from '../../lib/theme';
 
 type Draft = { title: string; blocks: Block[] };
 const SAVE_DELAY_MS = 800;
@@ -24,7 +27,7 @@ const CHECK_MS = 2000;
 /** A note, saved automatically shortly after each change (online-only for now). */
 export default function NoteScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { api, t, colors } = useApp();
+  const { api, fetchRaw, t, colors } = useApp();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [status, setStatus] = useState<'saved' | 'saving' | 'error'>('saved');
   const [error, setError] = useState('');
@@ -38,6 +41,14 @@ export default function NoteScreen() {
       .catch((e) => setError(errorText(e, t)));
   }, [api, id, t]);
   useEffect(load, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The other notes' titles, suggested while writing a [[link]].
+  const [titles, setTitles] = useState<string[]>([]);
+  useEffect(() => {
+    api<NoteGraph>('/api/notes/graph')
+      .then((g) => setTitles(g.notes.filter((n) => n.id !== id && n.title).map((n) => n.title)))
+      .catch(() => {});
+  }, [api, id]);
 
   // Every 2 s, while nothing is waiting to be saved: has another device changed the note?
   // shortcut: fetches the whole note each time, fine for text; a "changed since" route would
@@ -115,6 +126,40 @@ export default function NoteScreen() {
       message: (draft.title ? `# ${draft.title}\n\n` : '') + blocksToMarkdown(draft.blocks),
     });
 
+  const openLink = (title: string) =>
+    api<{ id: string }>(`/api/notes/by-title?title=${encodeURIComponent(title)}`)
+      .then((note) => router.push(`/note/${note.id}`))
+      .catch(() => setError(t.noNoteTitled(title)));
+
+  const [busy, setBusy] = useState(false);
+  const addImage = async () => {
+    if (!draft || busy) return;
+    setBusy(true);
+    try {
+      const image = await pickAndSendImage(fetchRaw, id, t.imageTooBig);
+      // Read again: the draft may have changed while the photo was sent.
+      const now = draftRef.current;
+      if (image && now) update({ ...now, blocks: [...now.blocks, newBlock('image', image), newBlock()] });
+      setError('');
+    } catch (e) {
+      setError(e instanceof Error && e.message === t.imageTooBig ? t.imageTooBig : errorText(e, t));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const exportPdf = async () => {
+    if (!draft || busy) return;
+    setBusy(true);
+    try {
+      await shareNotePdf(draft.title || t.untitled, draft.blocks, fetchRaw);
+    } catch (e) {
+      setError(errorText(e, t));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const links = draft ? noteLinks(draft.blocks) : [];
+
   const statusText = { saved: t.saved, saving: t.saving, error: t.notSaved }[status];
 
   return (
@@ -127,6 +172,8 @@ export default function NoteScreen() {
               <Txt variant="caption" accessibilityLiveRegion="polite" color={status === 'error' ? colors.danger : colors.muted}>
                 {draft ? statusText : ''}
               </Txt>
+              <IconButton icon={ImagePlus} label={t.insertImage} onPress={addImage} size={20} />
+              <IconButton icon={FileText} label={t.exportPdf} onPress={exportPdf} size={20} />
               <IconButton icon={ShareIcon} label={t.share} onPress={share} size={20} />
             </View>
           ),
@@ -166,7 +213,38 @@ export default function NoteScreen() {
               blurOnSubmit
               style={[type.display, { color: colors.text, paddingVertical: space(2), marginBottom: space(2) }]}
             />
-            <BlockEditor blocks={draft.blocks} onChange={(blocks) => update({ ...draft, blocks })} />
+            {error ? <ErrorText>{error}</ErrorText> : null}
+            <BlockEditor blocks={draft.blocks} titles={titles} onChange={(blocks) => update({ ...draft, blocks })} />
+            {links.length > 0 && (
+              <View style={{ gap: space(2), marginTop: space(4) }}>
+                <Txt variant="caption" color={colors.muted}>
+                  {t.linkedNotes}
+                </Txt>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2) }}>
+                  {links.map((title) => (
+                    <Pressable
+                      key={title}
+                      accessibilityRole="link"
+                      onPress={() => openLink(title)}
+                      style={({ pressed }) => ({
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: space(1),
+                        paddingHorizontal: space(3),
+                        paddingVertical: space(1.5),
+                        borderRadius: radius.full,
+                        backgroundColor: pressed ? colors.fillHover : colors.fill,
+                      })}
+                    >
+                      <Link2 size={14} color={colors.link} />
+                      <Txt variant="label" color={colors.link}>
+                        {title}
+                      </Txt>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            )}
           </ScrollView>
         </KeyboardAvoidingView>
       )}

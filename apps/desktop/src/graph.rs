@@ -48,8 +48,13 @@ impl Graph {
             self.place_new_notes();
         }
 
+        crate::brand::section_hero(
+            ui,
+            tr("Graphe", "Graph"),
+            tr("Vos notes,", "Your notes,"),
+            tr("reliées.", "linked."),
+        );
         ui.horizontal(|ui| {
-            ui.label(theme::title(tr("Graphe des notes", "Note graph")));
             if let Some(g) = &self.data.data {
                 ui.label(theme::muted(tf!(
                     "{} notes, {} liens",

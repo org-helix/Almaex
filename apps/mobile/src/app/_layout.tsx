@@ -5,6 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AppProvider, useApp } from '../lib/app';
+import { FocusProvider } from '../lib/focus';
 import { headerStyle } from '../lib/nav';
 import { fonts } from '../lib/theme';
 
@@ -50,7 +51,9 @@ export default function Layout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <AppProvider>
-        <Root />
+        <FocusProvider>
+          <Root />
+        </FocusProvider>
       </AppProvider>
     </GestureHandlerRootView>
   );

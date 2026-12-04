@@ -20,9 +20,9 @@ type Item =
   | { kind: 'block'; start: string; end: string; block: Timeblock }
   | { kind: 'event'; start: string; end: string; title: string; calendar: string };
 
-export function DayView({ tasks, onChanged }: { tasks: Task[]; onChanged: () => void }) {
+/** `day` and `setDay` belong to the planning, so the week and the month can open a day here. */
+export function DayView({ tasks, onChanged, day, setDay }: { tasks: Task[]; onChanged: () => void; day: Date; setDay: (change: (d: Date) => Date) => void }) {
   const { api, t, colors, lang } = useApp();
-  const [day, setDay] = useState(() => startOfDay(new Date()));
   const [blocks, setBlocks] = useState<Timeblock[]>([]);
   const [events, setEvents] = useState<CalendarEvents>({ events: [], failed: [] });
   const [subs, setSubs] = useState<CalendarSub[]>([]);
@@ -89,7 +89,7 @@ export function DayView({ tasks, onChanged }: { tasks: Task[]; onChanged: () => 
         <IconButton icon={ChevronRight} label={t.nextDay} onPress={() => setDay((d) => addDays(d, 1))} />
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2), paddingHorizontal: space(4), paddingVertical: space(2) }}>
-        {!isToday && <Chip label={t.today} selected={false} onPress={() => setDay(startOfDay(new Date()))} />}
+        {!isToday && <Chip label={t.today} selected={false} onPress={() => setDay(() => startOfDay(new Date()))} />}
         {allDay.map((e, i) => (
           <View key={i} style={{ paddingHorizontal: space(3), paddingVertical: space(2), borderRadius: radius.full, backgroundColor: colors.selected }}>
             <Txt variant="labelS" color={colors.text}>

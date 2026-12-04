@@ -5,14 +5,17 @@
  */
 import {
   backspaceAtStart,
+  completeLink,
   editText,
   inlineSpans,
+  linkQuery,
   newBlock,
   parseDrawing,
   removeBlock,
   setType,
   slashMatches,
   slashQuery,
+  suggestTitles,
   toggleChecked,
   type Block,
   type BlockType,
@@ -26,6 +29,7 @@ import { useApp } from '../lib/app';
 import { fonts, radius, space, type } from '../lib/theme';
 import { DrawingCanvas, DrawingPreview } from './Drawing';
 import { AnimatedCheck } from './motion';
+import { NoteImage } from './NoteImage';
 import { Txt } from './ui';
 
 // A text field's children are styled on Android and iOS; the web's <textarea> only takes a value.
@@ -38,12 +42,15 @@ const sizes: Partial<Record<BlockType, TextStyle>> = {
   code: type.mono,
 };
 
-export function BlockEditor({ blocks, onChange }: { blocks: Block[]; onChange: (blocks: Block[]) => void }) {
+/** `titles`: the other notes, suggested while a [[link]] is being written. */
+export function BlockEditor({ blocks, onChange, titles = [] }: { blocks: Block[]; onChange: (blocks: Block[]) => void; titles?: string[] }) {
   const { colors, t } = useApp();
   const inputs = useRef(new Map<string, ComponentRef<typeof TextInput>>());
   const selection = useRef({ start: 0, end: 0 });
   const pending = useRef<{ id: string; cursor?: number } | null>(null);
   const [focused, setFocused] = useState<number | null>(null);
+  // The caret as state too: the [[ suggestions follow it.
+  const [caret, setCaret] = useState(0);
   /** The drawing block open in the canvas. */
   const [drawingAt, setDrawingAt] = useState<number | null>(null);
 
@@ -66,7 +73,8 @@ export function BlockEditor({ blocks, onChange }: { blocks: Block[]; onChange: (
     if (target.cursor !== undefined) {
       const cursor = target.cursor;
       selection.current = { start: cursor, end: cursor };
-      requestAnimationFrame(() => input.setSelection(cursor, cursor));
+      // No setSelection on the web: there the caret stays where the browser puts it.
+      requestAnimationFrame(() => input.setSelection?.(cursor, cursor));
     }
   }, [blocks]);
 
@@ -109,12 +117,18 @@ export function BlockEditor({ blocks, onChange }: { blocks: Block[]; onChange: (
           );
         }
 
-        // shortcut: images are shown on the desktop app only; here they are kept, read-only.
         if (block.type === 'image') {
           return (
-            <Txt key={block.id} style={{ color: colors.muted, paddingVertical: space(1) }}>
-              [{t.blockNames.image}]
-            </Txt>
+            <NoteImage
+              key={block.id}
+              id={block.text}
+              onLongPress={() =>
+                Alert.alert(t.deleteImageConfirm, undefined, [
+                  { text: t.cancel, style: 'cancel' },
+                  { text: t.delete, style: 'destructive', onPress: () => onChange(removeBlock(blocks, i)) },
+                ])
+              }
+            />
           );
         }
 
@@ -136,6 +150,8 @@ export function BlockEditor({ blocks, onChange }: { blocks: Block[]; onChange: (
 
         const query = focused === i ? slashQuery(block.text) : null;
         const matches = query === null ? [] : slashMatches(query);
+        const link = focused === i && block.type !== 'code' ? linkQuery(block.text, caret) : null;
+        const found = link ? suggestTitles(titles, link.typed) : [];
         const done = block.type === 'todo' && block.checked;
 
         return (
@@ -171,8 +187,12 @@ export function BlockEditor({ blocks, onChange }: { blocks: Block[]; onChange: (
                 placeholder={focused === i && !block.text ? t.writeHere : blocks.length === 1 && !block.text ? t.writeHere : undefined}
                 placeholderTextColor={colors.muted}
                 onFocus={() => setFocused(i)}
-                onBlur={() => setFocused((f) => (f === i ? null : f))}
-                onSelectionChange={(e) => (selection.current = e.nativeEvent.selection)}
+                // Late, so a tap on the / or [[ menu (which blurs first on the web) still lands.
+                onBlur={() => setTimeout(() => setFocused((f) => (f === i ? null : f)), 200)}
+                onSelectionChange={(e) => {
+                  selection.current = e.nativeEvent.selection;
+                  setCaret(e.nativeEvent.selection.end);
+                }}
                 onChangeText={(text) => apply(editText(blocks, i, text), i)}
                 value={plainValue ? block.text : undefined}
                 onKeyPress={(e) => {
@@ -221,6 +241,28 @@ export function BlockEditor({ blocks, onChange }: { blocks: Block[]; onChange: (
                     })}
                   >
                     <Txt variant="label">{t.blockNames[kind]}</Txt>
+                  </Pressable>
+                ))}
+              </View>
+            )}
+
+            {found.length > 0 && link && (
+              <View style={{ backgroundColor: colors.panel, borderRadius: radius.md, marginVertical: space(1), overflow: 'hidden' }}>
+                {found.map((title) => (
+                  <Pressable
+                    key={title}
+                    accessibilityRole="menuitem"
+                    onPress={() => {
+                      const done = completeLink(block.text, link.from, caret, title);
+                      pending.current = { id: block.id, cursor: done.cursor };
+                      setCaret(done.cursor);
+                      onChange(editText(blocks, i, done.text).blocks);
+                    }}
+                    style={({ pressed }) => ({ paddingHorizontal: space(3), minHeight: 44, justifyContent: 'center', backgroundColor: pressed ? colors.fill : 'transparent' })}
+                  >
+                    <Txt variant="label" numberOfLines={1}>
+                      {title}
+                    </Txt>
                   </Pressable>
                 ))}
               </View>

@@ -5,9 +5,23 @@ import { HorizonPanel, PanelText, SectionHero } from '../../components/brand';
 import { brand } from '../../lib/theme';
 import { Button, Card, Chip, Eyebrow, ListRow, Row, Screen, Txt } from '../../components/ui';
 import { useApp } from '../../lib/app';
+import { useWide } from '../../lib/layout';
 
 export default function Settings() {
-  const { t, user, server, lang, setLang, colors, setDark, signOut } = useApp();
+  const { t, user, server, lang, setLang, colors, setDark, signOut, motion, setMotion, menuRight, setMenuRight } = useApp();
+  const wide = useWide();
+  const toggle = (label: string, value: boolean, onChange: (v: boolean) => void) => (
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+      <Txt>{label}</Txt>
+      <Switch
+        accessibilityLabel={label}
+        value={value}
+        onValueChange={onChange}
+        trackColor={{ true: colors.accent, false: colors.fillHover }}
+        thumbColor={colors.onAccent}
+      />
+    </View>
+  );
   const chevron = <ChevronRight size={18} color={colors.muted} />;
   return (
     <Screen edges={[]}>
@@ -26,16 +40,12 @@ export default function Settings() {
       </View>
       <Card>
         <Eyebrow>{t.appearance}</Eyebrow>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Txt>{t.darkMode}</Txt>
-          <Switch
-            accessibilityLabel={t.darkMode}
-            value={colors.dark}
-            onValueChange={setDark}
-            trackColor={{ true: colors.accent, false: colors.fillHover }}
-            thumbColor={colors.onAccent}
-          />
-        </View>
+        {toggle(t.darkMode, colors.dark, setDark)}
+        {toggle(t.animations, motion, setMotion)}
+        <Txt variant="caption" color={colors.muted}>
+          {t.animationsHint}
+        </Txt>
+        {wide && toggle(t.menuRight, menuRight, setMenuRight)}
         <Eyebrow>{t.language}</Eyebrow>
         <Row>
           <Chip label="Français" selected={lang === 'fr'} onPress={() => setLang('fr')} />

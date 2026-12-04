@@ -4,8 +4,7 @@
 use crate::sunset;
 use crate::theme::{self, pal};
 use eframe::egui::{
-    self, Color32, CornerRadius, Mesh, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2,
-    vec2,
+    self, Color32, CornerRadius, Mesh, Pos2, Rect, RichText, Sense, Stroke, Ui, pos2, vec2,
 };
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -214,40 +213,6 @@ impl Splash {
 pub const AMBER: Color32 = Color32::from_rgb(0xFA, 0xF6, 0xED);
 pub const AMBER_MUTED: Color32 = Color32::from_rgba_unmultiplied_const(0xFA, 0xF6, 0xED, 178);
 
-/// The sunset in a rounded card of `size`, its sun where it is at this hour, and the time.
-pub fn sunset_card(ui: &mut Ui, size: egui::Vec2, horizon: f64, sun_r: f64) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
-    let texture = sunset::texture(ui.ctx(), size, 5.0, horizon, sun_r, 0);
-    let radius = CornerRadius::same(16);
-    ui.painter().add(
-        egui::epaint::RectShape::filled(rect, radius, Color32::WHITE).with_texture(
-            texture.id(),
-            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-        ),
-    );
-    ui.painter()
-        .rect_filled(rect, radius, Color32::from_black_alpha(70));
-    rolling_text(
-        ui,
-        ui.painter(),
-        egui::Id::unique("sunset-clock"),
-        pos2(rect.left() + 14.0, rect.bottom() - 12.0),
-        &chrono::Local::now().format("%H:%M").to_string(),
-        egui::FontId::new(30.0, theme::display()),
-        AMBER,
-    );
-    // The minute turns even with animations off.
-    ui.ctx()
-        .request_repaint_after(std::time::Duration::from_secs(1));
-    ui.painter().rect_stroke(
-        rect,
-        radius,
-        Stroke::new(1.0, pal().hairline),
-        StrokeKind::Inside,
-    );
-    resp
-}
-
 /// `text` painted up from `at` (its left-bottom corner), each character that changes rolling
 /// in from below while the old one leaves upward. Returns where it was painted.
 pub fn rolling_text(
@@ -322,17 +287,9 @@ pub fn two_tone(ui: &mut Ui, lead: &str, accent: &str, size: f32) {
     });
 }
 
-/// What sits at the right of a section's top.
-pub enum Card {
-    /// Nothing (the sunset already fills the screen behind).
-    Hidden,
-    Sunset,
-    /// The focus timer, over the sunset.
-    Focus,
-}
-
-/// The top of a section: eyebrow and headline on the left, a card on the right.
-pub fn section_hero(ui: &mut Ui, eyebrow: &str, lead: &str, accent: &str, card_kind: Card) {
+/// The top of a section: eyebrow and headline on the left, the focus timer on the right (the
+/// same one in every section, so it can be followed anywhere).
+pub fn section_hero(ui: &mut Ui, eyebrow: &str, lead: &str, accent: &str) {
     let show = rise(ui, egui::Id::unique(("hero", eyebrow)), 0.0);
     ui.scope(|ui| {
         ui.multiply_opacity(show);
@@ -348,21 +305,9 @@ pub fn section_hero(ui: &mut Ui, eyebrow: &str, lead: &str, accent: &str, card_k
                     two_tone(ui, lead, accent, 28.0);
                 },
             );
-            // Pushed to the right edge; the same height without it, so nothing below jumps.
-            let push = (ui.available_width() - card.x).max(0.0);
-            match card_kind {
-                Card::Hidden => {
-                    ui.allocate_space(vec2(0.0, card.y));
-                }
-                Card::Sunset => {
-                    ui.add_space(push);
-                    sunset_card(ui, card, 0.72, 0.32);
-                }
-                Card::Focus => {
-                    ui.add_space(push);
-                    crate::focus::card(ui, card);
-                }
-            }
+            // Pushed to the right edge.
+            ui.add_space((ui.available_width() - card.x).max(0.0));
+            crate::focus::card(ui, card);
         });
     });
     ui.add_space(12.0);

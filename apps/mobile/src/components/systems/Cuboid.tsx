@@ -1,5 +1,5 @@
 /**
- * A system drawn as a plain block seen from three-quarters: three faces in the theme's own
+ * A system drawn as a cube seen from three-quarters: three faces in the theme's own
  * neutrals (the top catches the light), a hairline on the edges, and the system's icon on
  * the front face in the one accent colour.
  */
@@ -8,11 +8,11 @@ import { View } from 'react-native';
 import Svg, { Polygon, Polyline } from 'react-native-svg';
 import { useApp } from '../../lib/app';
 
-// Isometric projection of a unit block (x, y in 0..1, height H), in a 200 × 200 view box:
-// from its top back corner (H K above the centre line) to its front corner (K below), it fits.
-const K = 100;
-const H = 0.55;
-const CY = 78;
+// Isometric projection of a unit cube (x, y, z in 0..1, edge K), in a 200 × 200 view box:
+// from its top back corner (y 10) to its bottom front corner (y 190), it fills the box.
+const K = 90;
+const H = 1;
+const CY = 100;
 const iso = (x: number, y: number, z: number): [number, number] => [100 + (x - y) * 0.866 * K, CY + (x + y) * 0.5 * K - z * K];
 const pts = (...p: [number, number, number][]) => p.map((q) => iso(...q).join(',')).join(' ');
 
@@ -24,7 +24,7 @@ export function Cuboid({ icon: Icon, size }: { icon?: LucideIcon; size: number }
   const k = size / 200;
   // The middle of the left (front) face, where the icon is printed.
   const [fx, fy] = iso(0.5, 1, H / 2);
-  const icon = 36 * k;
+  const icon = 44 * k;
 
   return (
     <View style={{ width: size, height: size }} accessible={false}>

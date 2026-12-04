@@ -37,7 +37,8 @@
           "backgroundColor": "#1E1914"
         }
       ],
-      "expo-font"
+      "expo-font",
+      "expo-sharing"
     ]
   }
 }

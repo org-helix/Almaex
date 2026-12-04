@@ -10,6 +10,7 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useApp } from '../lib/app';
 import { useWide } from '../lib/layout';
 import { brand, radius, space, type } from '../lib/theme';
+import { FocusCard } from './FocusCard';
 import { Txt } from './ui';
 
 /** One logical pixel of the illustration, in screen points. */
@@ -82,7 +83,7 @@ export function TwoTone({ lead, accent, size = 'title' }: { lead: string; accent
   );
 }
 
-/** The top of a section: eyebrow, two-tone headline, and a strip of sunset (beside it when wide). */
+/** The top of a section: eyebrow, two-tone headline, and the focus timer (beside them when wide). */
 export function SectionHero({ eyebrow, lead, accent }: { eyebrow: string; lead: string; accent: string }) {
   const wide = useWide();
   return (
@@ -91,7 +92,7 @@ export function SectionHero({ eyebrow, lead, accent }: { eyebrow: string; lead: 
         <Txt variant="eyebrow">{eyebrow}</Txt>
         <TwoTone lead={lead} accent={accent} />
       </View>
-      <PixelSunset height={wide ? 108 : 72} horizon={0.72} sunR={0.32} style={wide ? { width: 300 } : undefined} />
+      <FocusCard height={wide ? 108 : 100} style={wide ? { width: 320 } : undefined} />
     </Animated.View>
   );
 }

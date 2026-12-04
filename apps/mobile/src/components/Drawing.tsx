@@ -17,7 +17,7 @@ const SCALE = 1000;
 const WIDTHS = { thin: 4, thick: 10 };
 
 /** An SVG path through the points, smoothed with quadratic curves between midpoints. */
-function pathOf(points: number[], k: number): string {
+export function pathOf(points: number[], k: number): string {
   if (points.length < 2) return '';
   const p = (i: number) => (points[i]! * k).toFixed(1);
   if (points.length <= 4) return `M${p(0)} ${p(1)} L${p(points.length - 2)} ${p(points.length - 1)}`;

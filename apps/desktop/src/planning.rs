@@ -325,7 +325,6 @@ impl Planning {
             tr("Planning", "Planning"),
             tr("Votre temps,", "Your time,"),
             tr("bien placé.", "well spent."),
-            crate::brand::Card::Sunset,
         );
         let shown = self.view;
         ui.horizontal(|ui| {

@@ -8,6 +8,14 @@ export const fromKey = (key: string) => {
   return new Date(y!, m! - 1, d!);
 };
 export const todayKey = () => dayKey(new Date());
+/** The Monday of `d`'s week. */
+export const weekStart = (d: Date) => addDays(d, -((d.getDay() + 6) % 7));
+/** The 42 days (6 weeks from a Monday) that show `d`'s month. */
+export const monthGrid = (d: Date) => {
+  const first = weekStart(new Date(d.getFullYear(), d.getMonth(), 1));
+  return Array.from({ length: 42 }, (_, i) => addDays(first, i));
+};
+export const addMonths = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth() + n, 1);
 
 export const timeLabel = (d: Date, lang: string) => d.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' });
 export const dayLabel = (d: Date, lang: string) => d.toLocaleDateString(lang, { weekday: 'long', day: 'numeric', month: 'long' });
