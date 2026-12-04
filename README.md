@@ -1,6 +1,40 @@
 # almaex
 
-A free study suite for Android, iOS, Windows, macOS and Linux: notes, planning and study systems in one app. Join the shared almaex server with an invite code, or run **your own server**, installed in one tap on a free Vercel account. No ads, no tracking.
+**Take notes, plan your week and follow study methods, step by step.**
+
+almaex is a study suite from [Helix](https://openhelix.dev/), which makes free, native software that respects you, for every use. Join the shared almaex server with an invite code, or run your own, installed in one tap on a free Vercel account.
+
+Like every Helix app, almaex is free and open source, with no ads and no tracking. It runs on Android, Windows, macOS and Linux (iOS from source). Unlike most of them it needs a connection: your notes and planning live on the server you choose.
+
+![almaex on desktop, dark mode: folders, the notes of “Biochimie” and the note “Cycle de Krebs” with its headings, links and checklist](docs/screenshots/notes.png)
+
+![The week view of the planning, with time blocks for classes and revision](docs/screenshots/planning.png)
+
+![The graph of notes joined by their links](docs/screenshots/graph.png)
+
+<p align="center">
+  <img src="docs/screenshots/phone-welcome.png" width="300" alt="The first screen on a phone: “Join almaex” with an invite code, or “Host it myself”">
+</p>
+
+<a id="install"></a>
+
+## Download
+
+One file per system, from the [latest release](https://github.com/org-helix/almaex/releases/latest):
+
+| System | File |
+|---|---|
+| Android 7+ | [`almaex-android.apk`](https://github.com/org-helix/almaex/releases/latest/download/almaex-android.apk): open it on the phone and allow the install. |
+| iOS | Not published yet (it needs an Apple developer account). Run it from source with Expo Go, see [Development](#development). |
+| Windows 10 and 11 | [`almaex-windows-setup.exe`](https://github.com/org-helix/almaex/releases/latest/download/almaex-windows-setup.exe): installs for your account, no administrator rights. |
+| macOS 11 or later | [`almaex-macos.dmg`](https://github.com/org-helix/almaex/releases/latest/download/almaex-macos.dmg): drag almaex to Applications. |
+| Linux (x86-64) | [`almaex-linux.AppImage`](https://github.com/org-helix/almaex/releases/latest/download/almaex-linux.AppImage): `chmod +x`, then run it. It updates itself from the app. |
+| Debian, Ubuntu, Mint | [`almaex-linux.deb`](https://github.com/org-helix/almaex/releases/latest/download/almaex-linux.deb): `sudo apt install ./almaex-linux.deb`. To update, install the new one the same way. |
+| Fedora, openSUSE, RHEL | [`almaex-linux.rpm`](https://github.com/org-helix/almaex/releases/latest/download/almaex-linux.rpm): `sudo dnf install ./almaex-linux.rpm` (or `zypper install`). To update, install the new one the same way. |
+
+The desktop downloads are not code-signed yet: Windows SmartScreen asks to confirm (**More info → Run anyway**), and macOS the first time (**System Settings → Privacy & Security → Open Anyway**).
+
+## Features
 
 - **Join almaex**, the first choice in the app: enter the invite code you were given (valid one hour, for one account), create your account, done. No address to type.
 - **Host it myself**: “Install my server” walks you through deploying to Vercel (the Postgres database is created for you), then you paste the address and create your account. Nothing to type in a terminal.
@@ -23,33 +57,17 @@ A free study suite for Android, iOS, Windows, macOS and Linux: notes, planning a
 - **Systems**: methods you run again and again, step by step: tasks to tick, timers (they keep counting in the background), things to write, ratings out of 5. Seven templates (Pomodoro, active recall, Feynman, exam preparation, Cornell review, weekly review, project kickoff), on a shelf of blocks drawn in three-quarter view, or your own. Each session is kept; the system shows sessions, this week, days in a row, the average rating and your last ratings.
 - French (default) and English, dark (default) and light, in the Helix look: Bricolage Grotesque and Geist, the Helix palette, Lucide icons. Works on phones and tablets, upright or sideways; tablets get a side menu and use their whole width. Ticked tasks, finished sessions and reached goals answer with a short animation and a vibration, following the system's "reduce motion" setting.
 
-## Install
-
-### 1. The app
-
-| System | File |
-|---|---|
-| Android 7+ | [`almaex-android.apk`](https://github.com/org-helix/almaex/releases/latest/download/almaex-android.apk): open it on the phone and allow the install. |
-| iOS | Not published yet (it needs an Apple developer account). Run it from source with Expo Go, see [Development](#development). |
-| Windows 10 and 11 | [`almaex-windows-setup.exe`](https://github.com/org-helix/almaex/releases/latest/download/almaex-windows-setup.exe): installs for your account, no administrator rights. |
-| macOS 11 or later | [`almaex-macos.dmg`](https://github.com/org-helix/almaex/releases/latest/download/almaex-macos.dmg): drag almaex to Applications. |
-| Linux (x86-64) | [`almaex-linux.AppImage`](https://github.com/org-helix/almaex/releases/latest/download/almaex-linux.AppImage): `chmod +x`, then run it. It updates itself from the app. |
-| Debian, Ubuntu, Mint | [`almaex-linux.deb`](https://github.com/org-helix/almaex/releases/latest/download/almaex-linux.deb): `sudo apt install ./almaex-linux.deb`. To update, install the new one the same way. |
-| Fedora, openSUSE, RHEL | [`almaex-linux.rpm`](https://github.com/org-helix/almaex/releases/latest/download/almaex-linux.rpm): `sudo dnf install ./almaex-linux.rpm` (or `zypper install`). To update, install the new one the same way. |
-
-The desktop downloads are not code-signed yet: Windows SmartScreen asks to confirm (**More info → Run anyway**), and macOS the first time (**System Settings → Privacy & Security → Open Anyway**).
-
 **On the desktop**, Notes sit in three columns (folders, notes, the open note) and are written in Markdown, formatted as you type: `# ` headings, `**bold**`, `- [ ] ` boxes you tick with a click or Ctrl+Enter, drawings with the mouse or a pen. Right-click for actions; drag a note onto a folder to move it. The planning day is drawn across the hours with the mouse. The session token stays in the system keychain.
 
-### 2. Your server
+## Your own server
 
 Not needed to join the shared server. To host your own, the app guides you through it (**Host it myself → Install my server**). The same in one click from here:
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Forg-helix%2FAlmaex&root-directory=apps%2Fserver&project-name=almaex&repository-name=almaex&products=%5B%7B%22type%22%3A%22integration%22%2C%22protocol%22%3A%22storage%22%2C%22productSlug%22%3A%22neon%22%2C%22integrationSlug%22%3A%22neon%22%7D%5D)
 
-Vercel copies this repository to your GitHub, adds a free Neon Postgres database and deploys `apps/server`. The database tables are created during the build. Then, in the app: **I already have a server**, paste the address (`…vercel.app`) and create your account.
+Vercel copies this repository to your GitHub, adds a free Neon Postgres database and deploys `apps/server`. The database tables are created during the build. Then, in the app: **Host it myself → I already have a server**, paste the address (`…vercel.app`) and create your account.
 
-**Create your account right after deploying**: the first account created on a server owns it, and setup is closed afterwards.
+**Create your account right after deploying**: the first account created on a server is its admin, and setup is closed afterwards.
 
 The server is a plain Next.js app on any Postgres: it also runs elsewhere (`DATABASE_URL=postgres://… npm run build && npm start` in `apps/server`).
 
@@ -92,8 +110,27 @@ cargo test             # rules, editor, drawings (with the shared fixture)
 
 After changing [apps/server/src/db/schema.ts](apps/server/src/db/schema.ts), run `npm run db:generate -w @helix-study/server` and commit the new migration in `apps/server/drizzle/`.
 
-Releases: push a tag like `v0.2.0` (bump `version` and `android.versionCode` in [apps/mobile/app.json](apps/mobile/app.json) first). The workflow builds the APK, signs it with the release key from the repository secrets and publishes it.
+## Releasing
+
+1. Raise `version` in [apps/mobile/app.json](apps/mobile/app.json) (and `android.versionCode`), the `package.json` files and [apps/desktop/Cargo.toml](apps/desktop/Cargo.toml).
+2. Write the release notes in `docs/releases/vX.Y.Z.md`.
+3. Push a `vX.Y.Z` tag. `.github/workflows/release.yml` builds the Android, Windows, macOS and Linux downloads, signs the APK with the release key from the repository secrets and publishes the release.
+
+## Design
+
+almaex uses the Helix colour palette on top of the Dusk DS structure: Bricolage Grotesque titles, Geist text, Lucide icons, a dark theme by default and a light one.
+
+## Privacy
+
+- No ads, no analytics, no tracking.
+- Your notes, planning, sessions and images are stored on the server you use: the shared almaex server, run by its administrator, or your own. Passwords are stored hashed.
+- On the shared server, the administrator sees your name, email and the space your images take, can give you a temporary password and can delete your account.
+- The server fetches the calendar addresses you add. The desktop app asks GitHub for updates at launch, which can be turned off in Settings.
+
+Questions, ideas and bug reports are welcome in the [issues](https://github.com/org-helix/almaex/issues). Before sending a change, read the [Helix contributing guide](https://github.com/org-helix/.github/blob/main/CONTRIBUTING.md); to report a security problem, follow the [security policy](https://github.com/org-helix/.github/blob/main/SECURITY.md).
 
 ## License
 
-GPL-3.0-only, see [LICENSE](LICENSE).
+almaex is free software, released under the [GNU General Public License, version 3](LICENSE). You may use, study, share and change it; versions you distribute must stay under the same license.
+
+> No tracking, no ads, no lock-in. Built for and with the communities that use it.
