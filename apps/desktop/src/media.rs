@@ -268,7 +268,9 @@ pub fn drawing_picture(d: &crate::drawing::Drawing, width: u32) -> Option<Vec<u8
 /// RGBA pixels laid on white, as an RGB PNG.
 fn png_on_white(w: u32, h: u32, rgba: &[u8]) -> Option<Vec<u8>> {
     let rgb: Vec<u8> = rgba
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .flat_map(|p| {
             let a = u16::from(p[3]);
             [0, 1, 2].map(|i| ((u16::from(p[i]) * a + 255 * (255 - a)) / 255) as u8)
