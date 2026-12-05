@@ -7,10 +7,63 @@ use crate::model::User;
 use crate::onboarding::{Arrival, Outcome};
 use crate::theme::{self, pal};
 use crate::ui::Toast;
-use crate::{graph, motion, notes, planning, secrets, settings, systems, titlebar};
+use crate::{cache, graph, motion, notes, planning, secrets, settings, systems, titlebar};
 use eframe::egui::{self, CornerRadius, Margin, Sense, vec2};
 use lucide_icons::Icon;
 use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "SavedNoteFont", into = "&'static str")]
+pub enum NoteFont {
+    #[default]
+    Sans,
+    Serif,
+    Mono,
+}
+
+impl NoteFont {
+    pub fn family(self) -> egui::FontFamily {
+        match self {
+            Self::Sans => egui::FontFamily::Proportional,
+            Self::Serif => theme::serif(),
+            Self::Mono => egui::FontFamily::Monospace,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum SavedNoteFont {
+    Name(String),
+    Legacy(bool),
+}
+
+impl TryFrom<SavedNoteFont> for NoteFont {
+    type Error = &'static str;
+
+    fn try_from(saved: SavedNoteFont) -> Result<Self, Self::Error> {
+        match saved {
+            SavedNoteFont::Legacy(true) => Ok(Self::Serif),
+            SavedNoteFont::Legacy(false) => Ok(Self::Sans),
+            SavedNoteFont::Name(name) => match name.as_str() {
+                "sans" => Ok(Self::Sans),
+                "serif" => Ok(Self::Serif),
+                "mono" => Ok(Self::Mono),
+                _ => Err("unknown note font"),
+            },
+        }
+    }
+}
+
+impl From<NoteFont> for &'static str {
+    fn from(font: NoteFont) -> Self {
+        match font {
+            NoteFont::Sans => "sans",
+            NoteFont::Serif => "serif",
+            NoteFont::Mono => "mono",
+        }
+    }
+}
 
 /// What is remembered between sessions (the token itself is in the system keychain).
 #[derive(Serialize, Deserialize)]
@@ -28,8 +81,8 @@ pub struct Settings {
     pub tint: theme::Tint,
     /// Ask GitHub for a newer release at launch.
     pub check_updates: bool,
-    /// Notes set in Source Serif instead of Geist.
-    pub note_serif: bool,
+    #[serde(alias = "note_serif")]
+    pub note_font: NoteFont,
     /// The side menu: its width, and on the right of the window rather than the left.
     pub sidebar_width: f32,
     pub sidebar_right: bool,
@@ -51,7 +104,7 @@ impl Default for Settings {
             backdrop_blur: 0.0,
             tint: theme::Tint::Sunset,
             check_updates: true,
-            note_serif: false,
+            note_font: NoteFont::default(),
             sidebar_width: 232.0,
             sidebar_right: false,
             notes_order: [0, 1, 2],
@@ -60,11 +113,46 @@ impl Default for Settings {
     }
 }
 
+#[cfg(test)]
+#[test]
+fn loads_legacy_note_font_from_eframe_storage() {
+    struct Storage(String);
+
+    impl eframe::Storage for Storage {
+        fn get_string(&self, _: &str) -> Option<String> {
+            Some(self.0.clone())
+        }
+        fn set_string(&mut self, _: &str, value: String) {
+            self.0 = value;
+        }
+        fn remove_string(&mut self, _: &str) {
+            self.0.clear();
+        }
+        fn flush(&mut self) {}
+    }
+
+    for (saved, font) in [
+        ("(dark:false,note_serif:true)", NoteFont::Serif),
+        ("(dark:false,note_serif:false)", NoteFont::Sans),
+        ("(dark:false)", NoteFont::Sans),
+        (r#"(dark:false,note_font:"mono")"#, NoteFont::Mono),
+    ] {
+        let mut storage = Storage(saved.into());
+        let settings: Settings = eframe::get_value(&storage, "settings").unwrap();
+        assert!(!settings.dark);
+        assert_eq!(settings.note_font, font);
+        eframe::set_value(&mut storage, "settings", &settings);
+        let restored: Settings = eframe::get_value(&storage, "settings").unwrap();
+        assert_eq!(restored.note_font, font);
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Section {
     Notes,
     Graph,
     Planning,
+    Tasks,
     Systems,
     Settings,
 }
@@ -75,7 +163,8 @@ impl Section {
             Section::Notes => tr("Notes", "Notes"),
             Section::Graph => tr("Graphe", "Graph"),
             Section::Planning => tr("Planning", "Planning"),
-            Section::Systems => tr("Systèmes", "Systems"),
+            Section::Tasks => tr("Tâches", "Tasks"),
+            Section::Systems => tr("Méthodes", "Methods"),
             Section::Settings => tr("Réglages", "Settings"),
         }
     }
@@ -84,15 +173,16 @@ impl Section {
             Section::Notes => Icon::FileText,
             Section::Graph => Icon::Waypoints,
             Section::Planning => Icon::CalendarDays,
-            Section::Systems => Icon::Repeat,
+            Section::Tasks => Icon::ListTodo,
+            Section::Systems => Icon::BookOpen,
             Section::Settings => Icon::Settings,
         }
     }
 }
 
 enum Stage {
-    /// Reading the account behind the saved session.
-    Starting(Pending<User>),
+    /// Reading the account behind the saved session; no cached account was available.
+    Starting,
     Offline(String),
     Arrival(Box<Arrival>),
     Ready,
@@ -124,7 +214,12 @@ impl Env<'_> {
 pub struct App {
     settings: Settings,
     client: Option<Client>,
+    cache: Option<cache::Cache>,
+    cache_root: Option<std::path::PathBuf>,
     user: Option<User>,
+    /// `/api/me` also runs behind Ready when a cached account let the window open offline.
+    me: Option<Pending<User>>,
+    undo: Option<Pending<()>>,
     stage: Stage,
     section: Section,
     notes: notes::Notes,
@@ -168,14 +263,31 @@ impl App {
                 .as_deref()
                 .and_then(|s| secrets::load(s).map(|t| (s.to_owned(), t)))
         });
-        let (client, stage) = match session {
+        let cache_root = cache::app_dir();
+        let (client, session_cache, user, me, stage) = match session {
             Some((server, token)) => {
-                let client = Client::new(&server, Some(token));
+                let mut client = Client::new(&server, Some(token));
+                let user = cache::restore_user(cache_root.as_deref(), &client.server);
+                let session_cache = user
+                    .as_ref()
+                    .map(|user| cache::Cache::new(cache_root.clone(), &client.server, &user.id));
+                if let Some(cache) = session_cache.clone() {
+                    client = client.with_cache(cache);
+                }
                 let c = client.clone();
-                let pending = api::spawn(&cc.egui_ctx, move || c.get("/api/me"));
-                (Some(client), Stage::Starting(pending))
+                let me = api::spawn(&cc.egui_ctx, move || c.get("/api/me"));
+                // A persisted account opens its cached sections even while `/api/me` is offline.
+                let stage = if user.is_some() {
+                    Stage::Ready
+                } else {
+                    Stage::Starting
+                };
+                (Some(client), session_cache, user, Some(me), stage)
             }
             None => (
+                None,
+                None,
+                None,
                 None,
                 Stage::Arrival(Box::new(Arrival::new(settings.server.clone()))),
             ),
@@ -189,7 +301,11 @@ impl App {
         App {
             settings,
             client,
-            user: None,
+            cache: session_cache,
+            cache_root,
+            user,
+            me,
+            undo: None,
             stage,
             section: Section::Notes,
             notes: Default::default(),
@@ -205,6 +321,45 @@ impl App {
         }
     }
 
+    fn reset_sections(&mut self) {
+        self.notes = Default::default();
+        self.graph = Default::default();
+        self.planning = Default::default();
+        self.systems = Default::default();
+        self.settings_page = Default::default();
+        self.toast = None;
+    }
+
+    fn adopt_user(&mut self, user: User) {
+        let Some(server) = self.client.as_ref().map(|client| client.server.clone()) else {
+            return;
+        };
+        let same_scope = self
+            .cache
+            .as_ref()
+            .is_some_and(|cache| cache.belongs(&server, &user.id));
+        if !same_scope {
+            if let Some(old) = self.cache.take() {
+                old.deactivate();
+            }
+            if self.user.is_some() {
+                self.reset_sections();
+            }
+            self.cache = Some(cache::Cache::new(
+                self.cache_root.clone(),
+                &server,
+                &user.id,
+            ));
+        }
+        if let Some(cache) = &self.cache {
+            cache.remember_user(&user);
+            if let Some(client) = self.client.take() {
+                self.client = Some(client.with_cache(cache.clone()));
+            }
+        }
+        self.user = Some(user);
+    }
+
     fn sign_out(&mut self, forget_token: bool) {
         if let (Some(server), true) = (&self.settings.server, forget_token) {
             if let Some(client) = self.client.clone() {
@@ -216,12 +371,14 @@ impl App {
             }
             secrets::forget(server);
         }
+        self.me = None;
+        self.undo = None;
+        if let Some(cache) = self.cache.take() {
+            cache.clear();
+        }
         self.client = None;
         self.user = None;
-        self.notes = Default::default();
-        self.graph = Default::default();
-        self.planning = Default::default();
-        self.systems = Default::default();
+        self.reset_sections();
         self.stage = Stage::Arrival(Box::new(Arrival::new(self.settings.server.clone())));
     }
 
@@ -242,6 +399,7 @@ impl App {
                     Section::Notes,
                     Section::Graph,
                     Section::Planning,
+                    Section::Tasks,
                     Section::Systems,
                     Section::Settings,
                 ] {
@@ -445,19 +603,33 @@ impl eframe::App for App {
         crate::brand::set_backdrop(self.settings.backdrop_opacity, self.settings.backdrop_blur);
         self.dev_screenshot(&ctx);
 
-        if let Stage::Starting(pending) = &self.stage {
-            match pending.poll() {
-                Some(Ok(user)) => {
-                    self.stage = if user.profile.is_some() {
-                        Stage::Ready
-                    } else {
-                        Stage::Arrival(Box::new(Arrival::profile(None)))
-                    };
-                    self.user = Some(user);
+        if self.undo.as_ref().and_then(Pending::poll).is_some() {
+            self.undo = None;
+            // The undo mutation has finished: no older GET can bring the deleted note back.
+            self.notes.reload_all();
+        }
+        if let Some(result) = self.me.as_ref().and_then(Pending::poll) {
+            self.me = None;
+            match result {
+                Ok(user) => {
+                    let waiting = matches!(&self.stage, Stage::Starting | Stage::Offline(_));
+                    let has_profile = user.profile.is_some();
+                    self.adopt_user(user);
+                    if waiting {
+                        self.stage = if has_profile {
+                            Stage::Ready
+                        } else {
+                            Stage::Arrival(Box::new(Arrival::profile(None)))
+                        };
+                    }
                 }
-                Some(Err(api::ApiError::Status(401, _))) => self.sign_out(true),
-                Some(Err(e)) => self.stage = Stage::Offline(e.message()),
-                None => {}
+                Err(api::ApiError::Status(401, _)) => self.sign_out(true),
+                Err(e) => {
+                    if matches!(&self.stage, Stage::Starting | Stage::Offline(_)) {
+                        self.stage = Stage::Offline(e.message());
+                    }
+                    // Ready keeps showing its cached account and data, without an offline modal.
+                }
             }
         }
 
@@ -468,11 +640,13 @@ impl eframe::App for App {
         };
         egui::Panel::top("titlebar")
             .exact_size(titlebar::HEIGHT)
+            .show_separator_line(pal().dark)
             .frame(egui::Frame::new().fill(pal().canvas))
             .show(ui, |ui| titlebar::show(ui, title));
 
         let ready = matches!(self.stage, Stage::Ready);
-        if ready {
+        let writing_fullscreen = self.section == Section::Notes && self.notes.note_fullscreen(&ctx);
+        if ready && !writing_fullscreen {
             // Drag its inner edge to resize it, its grip to move it to the other side.
             let right = self.settings.sidebar_right;
             let panel = if right {
@@ -508,7 +682,7 @@ impl eframe::App for App {
         });
         titlebar::resize_edges(ui, window);
         let below_titlebar = ctx.content_rect().with_min_y(titlebar::HEIGHT);
-        let loading = matches!(self.stage, Stage::Starting(_));
+        let loading = matches!(self.stage, Stage::Starting);
         self.splash.show(&ctx, below_titlebar, loading);
 
         if let Some((toast, _)) = &self.toast {
@@ -517,12 +691,10 @@ impl eframe::App for App {
                     if let (Some((_, Some(undo))), Some(client)) =
                         (self.toast.take(), self.client.clone())
                     {
-                        let ctx2 = ctx.clone();
-                        std::thread::spawn(move || {
+                        self.undo = Some(api::spawn(&ctx, move || {
                             undo(&client);
-                            ctx2.request_repaint();
-                        });
-                        self.notes.reload_all();
+                            Ok(())
+                        }));
                     }
                 }
                 Some(false) => self.toast = None,
@@ -546,6 +718,7 @@ impl App {
         if self.frames == 1 {
             self.section = match std::env::var("HELIX_SECTION").as_deref() {
                 Ok("planning") => Section::Planning,
+                Ok("tasks") => Section::Tasks,
                 Ok("graph") => Section::Graph,
                 Ok("systems") => Section::Systems,
                 Ok("settings") => Section::Settings,
@@ -589,7 +762,7 @@ impl App {
         signed_out: &mut bool,
     ) {
         match &mut self.stage {
-            Stage::Starting(_) => {
+            Stage::Starting => {
                 ui.centered_and_justified(|ui| ui.spinner());
             }
             Stage::Offline(message) => {
@@ -605,8 +778,8 @@ impl App {
                     if theme::primary_button(ui, tr("Réessayer", "Try again")).clicked()
                         && let Some(client) = self.client.clone()
                     {
-                        self.stage =
-                            Stage::Starting(api::spawn(ctx, move || client.get("/api/me")));
+                        self.me = Some(api::spawn(ctx, move || client.get("/api/me")));
+                        self.stage = Stage::Starting;
                     }
                     if theme::ghost_button(ui, tr("Se déconnecter", "Sign out")).clicked() {
                         *signed_out = true;
@@ -617,16 +790,18 @@ impl App {
                 Some(Outcome::SignedIn(server, session)) => {
                     secrets::save(&server, &session.token);
                     self.settings.server = Some(server.clone());
+                    self.me = None;
                     self.client = Some(Client::new(&server, Some(session.token)));
-                    self.stage = if session.user.profile.is_some() {
+                    let has_profile = session.user.profile.is_some();
+                    self.adopt_user(session.user);
+                    self.stage = if has_profile {
                         Stage::Ready
                     } else {
                         Stage::Arrival(Box::new(Arrival::profile(None)))
                     };
-                    self.user = Some(session.user);
                 }
                 Some(Outcome::Profile(user)) => {
-                    self.user = Some(user);
+                    self.adopt_user(user);
                     self.stage = Stage::Ready;
                 }
                 None => {}
@@ -657,7 +832,14 @@ impl App {
                         }
                     }
                     Section::Planning => self.planning.show(ui, &mut env),
-                    Section::Systems => self.systems.show(ui, &mut env),
+                    Section::Tasks => self.planning.show_tasks(ui, &mut env),
+                    Section::Systems => self.systems.show(
+                        ui,
+                        env.user
+                            .profile
+                            .as_ref()
+                            .map_or(&[], |profile| profile.goals.as_slice()),
+                    ),
                     Section::Settings => self.settings_page.show(ui, &mut env),
                 }
             }

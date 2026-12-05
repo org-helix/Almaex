@@ -34,13 +34,28 @@ export const GET = authed(async (_req, user, { id }): Promise<FolderContent> => 
 
 export const PATCH = authed(async (req, user, { id }): Promise<Folder> => {
   const changes = await body(req, folderPatchSchema);
-  const [row] = await db()
-    .update(folders)
-    .set(changes)
-    .where(and(eq(folders.id, uuidParam(id)), eq(folders.userId, user.id)))
-    .returning({ id: folders.id, name: folders.name, parentId: folders.parentId });
-  if (!row) throw new HttpError(404, 'Folder not found');
-  return row;
+  const folderId = uuidParam(id);
+  return db().transaction(async (tx) => {
+    if (changes.parentId !== undefined && changes.parentId !== null) {
+      // Serialize moves for an account, including two moves that together would form a cycle.
+      await tx.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.id, user.id)).for('update');
+      const tree = await tx.select({ id: folders.id, parentId: folders.parentId })
+        .from(folders).where(eq(folders.userId, user.id));
+      const parents = new Map(tree.map((folder) => [folder.id, folder.parentId]));
+      let parent: string | null = changes.parentId;
+      while (parent !== null) {
+        if (parent === folderId) throw new HttpError(400, 'A folder cannot contain itself');
+        const next = parents.get(parent);
+        if (next === undefined) throw new HttpError(404, 'Folder not found');
+        parent = next;
+      }
+    }
+    const [row] = await tx.update(folders).set(changes)
+      .where(and(eq(folders.id, folderId), eq(folders.userId, user.id)))
+      .returning({ id: folders.id, name: folders.name, parentId: folders.parentId });
+    if (!row) throw new HttpError(404, 'Folder not found');
+    return row;
+  });
 });
 
 /**

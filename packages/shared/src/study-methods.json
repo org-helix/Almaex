@@ -1,0 +1,427 @@
+[
+  {
+    "id": "pomodoro",
+    "cover": "#964B3B",
+    "goals": [
+      "focus",
+      "organize"
+    ],
+    "title": {
+      "fr": "Pomodoro",
+      "en": "Pomodoro"
+    },
+    "summary": {
+      "fr": "Se concentrer sur une seule tâche, par blocs.",
+      "en": "Focus on one task in short blocks."
+    },
+    "benefit": {
+      "fr": "Un créneau délimité aide à démarrer quand une tâche paraît trop grosse. Les pauses donnent un rythme à la séance, surtout si vous avez du mal à vous remettre au travail après chaque interruption.",
+      "en": "A defined block helps you get started when a task feels too big. Breaks give the session a rhythm, especially when interruptions make it hard to get back to work."
+    },
+    "steps": [
+      {
+        "fr": "Choisissez un résultat concret, comme terminer deux exercices. Mettez les notifications en pause et préparez le matériel.",
+        "en": "Choose a concrete result, such as finishing two exercises. Silence notifications and get your materials ready."
+      },
+      {
+        "fr": "Travaillez 25 minutes sur cette seule tâche. Si une autre chose vous vient en tête, notez-la pour plus tard.",
+        "en": "Work on that task alone for 25 minutes. If something else comes to mind, jot it down for later."
+      },
+      {
+        "fr": "Prenez 5 minutes pour vous lever ou vous éloigner de l’écran. Après plusieurs blocs, prenez une pause plus longue. Ajustez la durée selon votre attention et le travail à faire.",
+        "en": "Take five minutes to stand up or step away from the screen. After several blocks, take a longer break. Adjust the timing to your attention and the work at hand."
+      }
+    ],
+    "combinations": [
+      {
+        "method": "active-recall",
+        "text": {
+          "fr": "Consacrez un bloc à vous tester sans notes et un autre à corriger les erreurs.",
+          "en": "Spend one block testing yourself without notes and another correcting mistakes."
+        }
+      }
+    ],
+    "resources": [
+      {
+        "title": {
+          "fr": "Méthode originale · Francesco Cirillo (EN)",
+          "en": "Original method · Francesco Cirillo"
+        },
+        "url": "https://www.pomodorotechnique.com/"
+      }
+    ]
+  },
+  {
+    "id": "active-recall",
+    "cover": "#38645C",
+    "goals": [
+      "revise"
+    ],
+    "title": {
+      "fr": "Rappel actif",
+      "en": "Active recall"
+    },
+    "summary": {
+      "fr": "Retrouver l’information de mémoire pour mieux la retenir.",
+      "en": "Bring information to mind to remember it better."
+    },
+    "benefit": {
+      "fr": "Récupérer une réponse de mémoire aide à la retenir plus longtemps. La correction révèle aussi ce que vous ne savez pas encore expliquer ou appliquer.",
+      "en": "Retrieving an answer from memory helps you retain it for longer. Checking your answer also reveals what you still struggle to explain or apply."
+    },
+    "steps": [
+      {
+        "fr": "Transformez les idées du cours en questions vérifiables. Par exemple, « Quelles sont les étapes de cette réaction et à quoi servent-elles ? »",
+        "en": "Turn course ideas into questions you can check. For example, “What are the steps of this reaction and what does each one do?”"
+      },
+      {
+        "fr": "Fermez le cours. Répondez de mémoire, à l’écrit, à l’oral ou en redessinant un schéma. Essayez avant de vérifier.",
+        "en": "Close your notes. Answer from memory in writing, aloud, or by redrawing a diagram. Try before you check."
+      },
+      {
+        "fr": "Comparez avec le cours, corrigez avec une autre couleur et retestez-vous un autre jour, en commençant par les erreurs.",
+        "en": "Compare with your notes, correct in another color, and test yourself again on a different day, starting with the mistakes."
+      }
+    ],
+    "combinations": [
+      {
+        "method": "cornell",
+        "text": {
+          "fr": "Reprenez les questions dans la colonne de gauche de vos notes Cornell. Cachez la colonne de droite et répondez.",
+          "en": "Use the questions in the left column of your Cornell notes. Cover the right column and answer."
+        }
+      },
+      {
+        "method": "weekly-review",
+        "text": {
+          "fr": "Réservez de courts créneaux sur plusieurs jours pour revoir les questions difficiles.",
+          "en": "Book short blocks across several days to revisit difficult questions."
+        }
+      }
+    ],
+    "resources": [
+      {
+        "title": {
+          "fr": "La mémorisation · Université Laval",
+          "en": "Memory strategies · Université Laval (FR)"
+        },
+        "url": "https://www.dc.ulaval.ca/espace-etudiant/services-et-ressources/la-memorisation"
+      },
+      {
+        "title": {
+          "fr": "Démonstration vidéo · The Learning Scientists (EN, YouTube)",
+          "en": "Video guide · The Learning Scientists (YouTube)"
+        },
+        "url": "https://www.youtube.com/watch?v=jfREWvtd_DM"
+      }
+    ]
+  },
+  {
+    "id": "feynman",
+    "cover": "#635578",
+    "goals": [
+      "revise",
+      "notes"
+    ],
+    "title": {
+      "fr": "Méthode Feynman",
+      "en": "Feynman technique"
+    },
+    "summary": {
+      "fr": "Expliquer simplement un concept pour repérer les zones floues.",
+      "en": "Explain a concept simply to find gaps in your understanding."
+    },
+    "benefit": {
+      "fr": "Reformuler avec vos propres mots vous oblige à relier les idées et à justifier les étapes. Vous repérez les passages que vous saviez réciter sans vraiment savoir les expliquer.",
+      "en": "Putting an idea in your own words makes you connect concepts and explain why each step works. It exposes the parts you could recite but could not explain."
+    },
+    "steps": [
+      {
+        "fr": "Choisissez une seule notion. Imaginez une personne qui connaît le contexte, mais découvre cette notion.",
+        "en": "Choose one concept. Imagine a reader who knows the context but is new to the concept itself."
+      },
+      {
+        "fr": "Sans le cours, expliquez l’idée, donnez un exemple et dites pourquoi il fonctionne. Définissez chaque mot technique que vous gardez.",
+        "en": "Without your notes, explain the idea, give an example, and say why it works. Define any technical terms you keep."
+      },
+      {
+        "fr": "À chaque blocage, formulez une question précise. Vérifiez ce point dans le cours, puis refaites l’explication avec un nouvel exemple.",
+        "en": "When you get stuck, write a specific question. Check that point in the course material, then try the explanation again with a new example."
+      }
+    ],
+    "combinations": [
+      {
+        "method": "active-recall",
+        "text": {
+          "fr": "Utilisez le rappel actif pour les définitions et Feynman pour les questions du type « pourquoi ? » ou « comment ? ».",
+          "en": "Use active recall for definitions and Feynman for “why?” or “how?” questions."
+        }
+      }
+    ],
+    "resources": [
+      {
+        "title": {
+          "fr": "Guide sur les stratégies d’étude · William & Mary (EN, PDF)",
+          "en": "Study strategies guide · William & Mary (PDF)"
+        },
+        "url": "https://www.wm.edu/offices/studentsuccess/academic-wellbeing/resources/new_studyskills_note.pdf#page=4"
+      }
+    ]
+  },
+  {
+    "id": "exam-prep",
+    "cover": "#80602E",
+    "goals": [
+      "revise",
+      "organize"
+    ],
+    "title": {
+      "fr": "Préparation d’examen",
+      "en": "Exam preparation"
+    },
+    "summary": {
+      "fr": "Étaler les révisions et apprendre de ses erreurs.",
+      "en": "Spread out revision and learn from your mistakes."
+    },
+    "benefit": {
+      "fr": "Les annales vous entraînent au format de l’épreuve et révèlent des difficultés concrètes. En commençant plusieurs jours avant, vous laissez du temps pour retravailler ces points.",
+      "en": "Past papers familiarize you with the exam format and expose specific difficulties. Starting several days ahead gives you time to work on those areas."
+    },
+    "steps": [
+      {
+        "fr": "Identifiez le format, la durée et les sujets évalués. Faites quelques questions sans aide pour choisir vos priorités.",
+        "en": "Find out the format, duration, and topics. Try a few questions without help to choose your priorities."
+      },
+      {
+        "fr": "Répartissez les chapitres sur plusieurs jours. Prévoyez des séances courtes de rappel et des exercices, avec du temps réservé aux corrections.",
+        "en": "Spread the topics over several days. Plan short recall sessions and practice problems, leaving time for corrections."
+      },
+      {
+        "fr": "Faites une annale en temps limité. Pour chaque erreur, notez si elle vient d’une notion, d’une lecture trop rapide ou du temps. Refaites les questions ratées lors de la séance suivante.",
+        "en": "Do a timed past paper. For each mistake, note whether it came from a knowledge gap, misreading, or time pressure. Retry missed questions in the next session."
+      }
+    ],
+    "combinations": [
+      {
+        "method": "active-recall",
+        "text": {
+          "fr": "Transformez les erreurs fréquentes en questions et retestez-vous avant la prochaine annale.",
+          "en": "Turn recurring errors into questions and test yourself before the next past paper."
+        }
+      },
+      {
+        "method": "weekly-review",
+        "text": {
+          "fr": "Planifiez les séances à rebours depuis la date d’examen et gardez un créneau de rattrapage.",
+          "en": "Schedule sessions backward from the exam date and keep one catch-up block."
+        }
+      }
+    ],
+    "resources": [
+      {
+        "title": {
+          "fr": "La préparation aux examens · Université Laval",
+          "en": "Exam preparation · Université Laval (FR)"
+        },
+        "url": "https://kiosque.ulaval.ca/espace-etudiant/services-et-ressources/la-preparation-aux-examens"
+      },
+      {
+        "title": {
+          "fr": "Plan de révision sur cinq jours · Cornell (EN)",
+          "en": "Five-day study plan · Cornell"
+        },
+        "url": "https://lsc.cornell.edu/how-to-study/studying-for-and-taking-exams/the-five-day-study-plan/"
+      }
+    ]
+  },
+  {
+    "id": "cornell",
+    "cover": "#365A76",
+    "goals": [
+      "notes",
+      "revise"
+    ],
+    "title": {
+      "fr": "Notes Cornell",
+      "en": "Cornell notes"
+    },
+    "summary": {
+      "fr": "Faire d’une page de cours une fiche de révision.",
+      "en": "Turn a page of lecture notes into a study guide."
+    },
+    "benefit": {
+      "fr": "Séparer les notes, les questions et le résumé aide à retrouver les idées importantes. La colonne de questions sert ensuite à s’entraîner de mémoire.",
+      "en": "Separating notes, questions, and a summary makes key ideas easier to find. The question column gives you a ready-made way to test yourself."
+    },
+    "steps": [
+      {
+        "fr": "Réservez une grande colonne à droite pour les notes, une colonne étroite à gauche pour les questions et une zone de résumé en bas.",
+        "en": "Use a wide right column for notes, a narrow left column for questions, and a summary area at the bottom."
+      },
+      {
+        "fr": "Pendant le cours, notez les idées, exemples et schémas à droite. Après le cours, ajoutez à gauche les questions qui correspondent à ces idées.",
+        "en": "During class, record ideas, examples, and diagrams on the right. After class, add questions about those ideas on the left."
+      },
+      {
+        "fr": "Écrivez un court résumé avec vos mots. Pour réviser, cachez les notes de droite et essayez de répondre aux questions.",
+        "en": "Write a short summary in your own words. When reviewing, cover the notes on the right and try answering the questions."
+      }
+    ],
+    "combinations": [
+      {
+        "method": "active-recall",
+        "text": {
+          "fr": "Testez-vous avec la colonne de questions après le cours, puis revenez-y quelques jours plus tard.",
+          "en": "Test yourself with the question column after class, then return to it a few days later."
+        }
+      },
+      {
+        "method": "feynman",
+        "text": {
+          "fr": "Prenez le point le moins clair du résumé et expliquez-le à une personne qui découvre le sujet.",
+          "en": "Take the least clear point from your summary and explain it to someone new to the topic."
+        }
+      }
+    ],
+    "resources": [
+      {
+        "title": {
+          "fr": "Guide de prise de notes · Cornell (EN)",
+          "en": "Note-taking guide · Cornell"
+        },
+        "url": "https://lsc.cornell.edu/how-to-study/taking-notes/cornell-note-taking-system/"
+      },
+      {
+        "title": {
+          "fr": "Démonstration vidéo · Cornell (EN, YouTube)",
+          "en": "Video demonstration · Cornell (YouTube)"
+        },
+        "url": "https://www.youtube.com/watch?v=nX-xshA_0m8"
+      }
+    ]
+  },
+  {
+    "id": "weekly-review",
+    "cover": "#79514A",
+    "goals": [
+      "organize",
+      "projects"
+    ],
+    "title": {
+      "fr": "Revue de la semaine",
+      "en": "Weekly review"
+    },
+    "summary": {
+      "fr": "Faire le point et dégager du temps pour les priorités.",
+      "en": "Take stock and make time for your priorities."
+    },
+    "benefit": {
+      "fr": "Mettre les tâches à côté de vos vrais créneaux aide à voir si le programme est réaliste. Vous pouvez réagir aux échéances qui se chevauchent et prévoir une marge.",
+      "en": "Comparing your tasks with the time you actually have helps you see whether the plan is realistic. You can spot clashing deadlines and make room for surprises."
+    },
+    "steps": [
+      {
+        "fr": "Prenez 15 minutes à un moment régulier. Relisez votre agenda, les échéances à venir et les tâches restées ouvertes.",
+        "en": "Set aside 15 minutes at a regular time. Check your calendar, upcoming deadlines, and unfinished tasks."
+      },
+      {
+        "fr": "Supprimez ou reportez ce qui a perdu sa priorité. Choisissez jusqu’à trois résultats importants pour la semaine.",
+        "en": "Remove or reschedule what has lost priority. Choose up to three important outcomes for the week."
+      },
+      {
+        "fr": "Bloquez les premiers créneaux dans le planning. Gardez de la marge pour les imprévus et ajustez le plan à mi-semaine si besoin.",
+        "en": "Book the first work blocks. Leave room for surprises and adjust the plan midweek if needed."
+      }
+    ],
+    "combinations": [
+      {
+        "method": "project-kickoff",
+        "text": {
+          "fr": "Comparez chaque projet au prochain jalon et décidez de la prochaine action.",
+          "en": "Check each project against its next milestone and choose the next action."
+        }
+      },
+      {
+        "method": "exam-prep",
+        "text": {
+          "fr": "Placez les séances de révision autour des cours et des autres échéances, sur plusieurs jours.",
+          "en": "Spread review sessions across several days around classes and other deadlines."
+        }
+      }
+    ],
+    "resources": [
+      {
+        "title": {
+          "fr": "La gestion du temps · Université Laval",
+          "en": "Time management · Université Laval (FR)"
+        },
+        "url": "https://www.ulaval.ca/espace-etudiant/services-et-ressources/la-gestion-du-temps"
+      },
+      {
+        "title": {
+          "fr": "Construire un planning d’étude · Université d’Anvers (EN)",
+          "en": "Build a study plan · University of Antwerp"
+        },
+        "url": "https://www.uantwerpen.be/en/life-in-antwerp/wellbeing/studying-succesfully/creating-an-effective-study-plan/"
+      }
+    ]
+  },
+  {
+    "id": "project-kickoff",
+    "cover": "#475C43",
+    "goals": [
+      "projects"
+    ],
+    "title": {
+      "fr": "Lancer un projet",
+      "en": "Start a project"
+    },
+    "summary": {
+      "fr": "Passer d’une idée à un premier livrable planifié.",
+      "en": "Turn an idea into a planned first deliverable."
+    },
+    "benefit": {
+      "fr": "Définir le résultat attendu et le découper en jalons réduit le flou du départ. Dans un projet de groupe, chacun peut voir qui fait quoi et à quelle date.",
+      "en": "Defining the outcome and breaking it into milestones makes it easier to start. For group work, everyone can see who owns each part and when it is due."
+    },
+    "steps": [
+      {
+        "fr": "Relisez la consigne. Résumez en une phrase le résultat à rendre et listez les contraintes importantes.",
+        "en": "Read the assignment brief. Describe the deliverable in one sentence and list the key constraints."
+      },
+      {
+        "fr": "Remontez depuis la date de rendu. Posez des jalons pour la recherche, le brouillon et la relecture. En groupe, attribuez un responsable à chaque jalon.",
+        "en": "Work backward from the due date. Set milestones for research, drafting, and review. In a group, assign an owner to each milestone."
+      },
+      {
+        "fr": "Planifiez une action que vous pouvez commencer tout de suite. Par exemple, trouver trois sources ou écrire le plan d’une page.",
+        "en": "Schedule one action you can start right away, such as finding three sources or writing a one-page outline."
+      }
+    ],
+    "combinations": [
+      {
+        "method": "weekly-review",
+        "text": {
+          "fr": "Revenez chaque semaine sur les jalons et réajustez les dates avant de manquer de temps.",
+          "en": "Review milestones every week and adjust dates before you run out of time."
+        }
+      },
+      {
+        "method": "pomodoro",
+        "text": {
+          "fr": "Réservez un premier bloc court pour franchir la première étape.",
+          "en": "Book a short focus block to get the first step done."
+        }
+      }
+    ],
+    "resources": [
+      {
+        "title": {
+          "fr": "Planificateur de travaux · Université de Waterloo (EN)",
+          "en": "Assignment planner · University of Waterloo"
+        },
+        "url": "https://uwaterloo.ca/writing-and-communication-centre/online-resources/assignment-planner"
+      }
+    ]
+  }
+]

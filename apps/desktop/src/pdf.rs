@@ -121,7 +121,9 @@ pub fn render(
                     .styled(Style::new().with_color(Color::Greyscale(150)))
                     .padded(Margins::trbl(2, 0, 2, 0)),
             ),
-            "image" | "drawing" => match picture(b).and_then(|bytes| fit(&bytes)) {
+            "image" | "drawing" => match picture(b)
+                .and_then(|bytes| fit(&bytes, b.image_layout.and_then(|layout| layout.width)))
+            {
                 Some(image) => doc.push(image.padded(Margins::trbl(2, 0, 4, 0))),
                 None => doc.push(Paragraph::new(if b.kind == "image" {
                     "[image]"
@@ -160,13 +162,14 @@ fn text(prefix: &str, s: &str, base: Style, mono: FontFamily<Font>) -> Paragraph
 }
 
 /// A picture at most as wide as the text; small ones keep their size (at 150 dpi).
-fn fit(bytes: &[u8]) -> Option<Image> {
+fn fit(bytes: &[u8], desired_width: Option<f32>) -> Option<Image> {
     let (width, _) = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .ok()?
         .into_dimensions()
         .ok()?;
-    let dpi = (f64::from(width) / (TEXT_MM / 25.4)).max(150.0);
+    let dpi = (f64::from(width) / (TEXT_MM / 25.4))
+        .max(desired_width.map_or(150.0, |points| f64::from(width) * 96.0 / f64::from(points)));
     let image = Image::from_reader(std::io::Cursor::new(bytes)).ok()?;
     Some(image.with_dpi(dpi).with_alignment(Alignment::Center))
 }

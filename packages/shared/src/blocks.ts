@@ -21,11 +21,28 @@ export const blockTypes = [
 ] as const;
 export type BlockType = (typeof blockTypes)[number];
 
+export interface ImageCrop {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export interface ImageLayout {
+  /** Width in logical pixels, clamped to the available space when rendered. */
+  width?: number;
+  /** Normalized edges of the visible rectangle in the original image. */
+  crop?: ImageCrop;
+}
+
 export interface Block {
   id: string;
   type: BlockType;
   text: string;
   checked?: boolean;
+  /** Nesting level for list items; two spaces per level in Markdown. */
+  depth?: number;
+  imageLayout?: ImageLayout;
 }
 
 /** After an edit: the new blocks, the block to focus and where to put the cursor in it. */
@@ -78,6 +95,23 @@ export function parseDrawing(text: string): Drawing {
 }
 
 const lists: BlockType[] = ['bullet', 'numbered', 'todo'];
+export const maxBlockDepth = 100;
+
+/** Tab / Shift+Tab nests a list item, leaving every other block untouched. */
+export function indentBlock(blocks: Block[], index: number, delta: 1 | -1): Edit {
+  const block = blocks[index]!;
+  const depth = block.depth ?? 0;
+  if (!lists.includes(block.type) || (delta === -1 && depth === 0) || (delta === 1 && depth === maxBlockDepth)) {
+    return { blocks, focus: index };
+  }
+  const nextDepth = depth + delta;
+  const next = blocks.slice();
+  const changed = { ...block };
+  if (nextDepth === 0) delete changed.depth;
+  else changed.depth = nextDepth;
+  next[index] = changed;
+  return { blocks: next, focus: index };
+}
 
 /** Typed at the start of a paragraph, these turn it into another kind of block. */
 const shortcuts: [RegExp, BlockType][] = [
@@ -105,8 +139,11 @@ export function applyShortcut(block: Block): Block {
 }
 
 /** The block Enter creates after `block`: lists continue, everything else is a paragraph. */
-const continueBlock = (block: Block, text: string): Block =>
-  newBlock(lists.includes(block.type) ? block.type : 'paragraph', text);
+const continueBlock = (block: Block, text: string): Block => {
+  const continued = newBlock(lists.includes(block.type) ? block.type : 'paragraph', text);
+  if (lists.includes(block.type) && block.depth) continued.depth = block.depth;
+  return continued;
+};
 
 /**
  * The text of block `index` changed to `text`. Handles the Markdown shortcuts, Enter
@@ -177,7 +214,9 @@ export function backspaceAtStart(blocks: Block[], index: number): Edit {
 /** Changes the type of block `index` (from the `/` menu); the typed `/query` is removed. */
 export function setType(blocks: Block[], index: number, type: BlockType): Edit {
   const next = blocks.slice();
-  next[index] = { ...newBlock(type), id: blocks[index]!.id };
+  const previous = blocks[index]!;
+  next[index] = { ...newBlock(type), id: previous.id };
+  if (lists.includes(previous.type) && lists.includes(type) && previous.depth) next[index]!.depth = previous.depth;
   // Something to type in after a block that has no text of its own.
   if (type === 'divider' || type === 'drawing') {
     next.splice(index + 1, 0, newBlock());
@@ -301,19 +340,34 @@ const prefix: Record<BlockType, string> = {
   image: '',
 };
 
+/** Numbers each nested list independently, and restarts after another kind of block. */
+export function blockNumbers(blocks: Block[]): number[] {
+  const counters: number[] = [];
+  return blocks.map((block) => {
+    if (block.type !== 'numbered') {
+      counters.length = 0;
+      return 1;
+    }
+    const depth = Math.min(maxBlockDepth, block.depth ?? 0);
+    counters[depth] = (counters[depth] ?? 0) + 1;
+    counters.length = depth + 1;
+    return counters[depth]!;
+  });
+}
+
 export function blocksToMarkdown(blocks: Block[]): string {
   let out = '';
-  let number = 0;
+  const numbers = blockNumbers(blocks);
   blocks.forEach((block, i) => {
     const prev = blocks[i - 1];
-    number = block.type === 'numbered' && prev?.type === 'numbered' ? number + 1 : 1;
     // List items of one list sit on consecutive lines; everything else is a paragraph.
     if (i > 0) out += prev?.type === block.type && lists.includes(block.type) ? '\n' : '\n\n';
+    if (lists.includes(block.type)) out += '  '.repeat(Math.min(maxBlockDepth, block.depth ?? 0));
     if (block.type === 'code') out += '```\n' + block.text + '\n```';
     else if (block.type === 'drawing') out += '```helix-drawing\n' + block.text + '\n```';
     else if (block.type === 'divider') out += '---';
     else if (block.type === 'image') out += `![](attachment:${block.text})`;
-    else if (block.type === 'numbered') out += `${number}. ${block.text}`;
+    else if (block.type === 'numbered') out += `${numbers[i]}. ${block.text}`;
     else if (block.type === 'todo') out += `- [${block.checked ? 'x' : ' '}] ${block.text}`;
     else out += prefix[block.type] + block.text;
   });
@@ -339,13 +393,18 @@ export function markdownToBlocks(markdown: string): Block[] {
       blocks.push(newBlock('image', image[1]!));
       continue;
     }
+    // Two spaces per nesting level; odd indentation is rounded down on import.
+    const spaces = /^ */.exec(line)![0].length;
+    const depth = Math.min(maxBlockDepth, Math.floor(spaces / 2));
     // GitHub task lists: "- [ ] task".
     const task = /^\s*[-*+] \[([ xX])\] (.*)$/.exec(line);
     if (task) {
-      blocks.push({ ...newBlock('todo', task[2]!), checked: task[1] !== ' ' });
+      blocks.push({ ...newBlock('todo', task[2]!), checked: task[1] !== ' ', ...(depth ? { depth } : {}) });
       continue;
     }
-    blocks.push(applyShortcut(newBlock('paragraph', line.trim())));
+    const block = applyShortcut(newBlock('paragraph', line.trim()));
+    if (depth && lists.includes(block.type)) block.depth = depth;
+    blocks.push(block);
   }
   return blocks;
 }

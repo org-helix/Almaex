@@ -2,7 +2,7 @@
 //! simulation. Drag a dot to move it, drag the background to pan, scroll to zoom, click a
 //! note to open it.
 
-use crate::api::{self, Client};
+use crate::api::Client;
 use crate::app::Env;
 use crate::i18n::tr;
 use crate::model::NoteGraph;
@@ -31,9 +31,9 @@ pub struct Graph {
 
 impl Graph {
     fn reload(&mut self, ctx: &egui::Context, client: &Client) {
-        let c = client.clone();
-        self.data
-            .start(api::spawn(ctx, move || c.get("/api/notes/graph")));
+        self.data.cached(ctx, client, "/api/notes/graph");
+        // The cache can supply a graph immediately, before the network poll.
+        self.place_new_notes();
     }
 
     /// Draws the graph; the id of a note clicked, to open it.
@@ -68,7 +68,7 @@ impl Graph {
                     self.pan = Vec2::ZERO;
                     self.zoom = None;
                 }
-                if self.data.loading() {
+                if self.data.loading() && self.data.data.is_none() {
                     ui.spinner();
                 }
             });
@@ -93,6 +93,14 @@ impl Graph {
     fn place_new_notes(&mut self) {
         let Some(g) = &self.data.data else { return };
         self.pos.retain(|id, _| g.notes.iter().any(|n| &n.id == id));
+        self.vel.retain(|id, _| self.pos.contains_key(id));
+        if self
+            .dragging
+            .as_ref()
+            .is_some_and(|id| !self.pos.contains_key(id))
+        {
+            self.dragging = None;
+        }
         for (i, n) in g.notes.iter().enumerate() {
             self.pos.entry(n.id.clone()).or_insert_with(|| {
                 let a = i as f32 * 2.4;
@@ -125,6 +133,9 @@ impl Graph {
             .links
             .iter()
             .map(|l| (l.source_id.as_str(), l.target_id.as_str()))
+            .filter(|(source, target)| {
+                self.pos.contains_key(*source) && self.pos.contains_key(*target)
+            })
             .collect();
 
         let moving = step(
@@ -310,6 +321,33 @@ fn step(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cached_graph_draws_before_the_refresh_and_ignores_dangling_links() {
+        let server = "http://127.0.0.1:1";
+        let cache = crate::cache::Cache::new(None, server, "test-user");
+        assert!(cache.commit(
+            cache.ticket(),
+            "/api/notes/graph",
+            serde_json::json!({
+                "notes": [{ "id": "a", "title": "A" }, { "id": "b", "title": "B" }],
+                "links": [
+                    { "sourceId": "a", "targetId": "b" },
+                    { "sourceId": "a", "targetId": "missing" }
+                ]
+            }),
+        ));
+        let client = Client::new(server, None).with_cache(cache);
+        let ctx = egui::Context::default();
+        let mut graph = Graph::default();
+        graph.reload(&ctx, &client);
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let (rect, response) = ui.allocate_exact_size(vec2(400.0, 300.0), egui::Sense::click());
+            graph.canvas(ui, rect, &response);
+        });
+        output.textures_delta.clear();
+        assert_eq!(graph.pos.len(), 2);
+    }
 
     #[test]
     fn links_settle_near_their_length_and_the_rest_drift_apart() {

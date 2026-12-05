@@ -71,7 +71,19 @@ export async function noteHtml(title: string, blocks: Block[], fetchRaw: Paramet
         break;
       case 'image': {
         const shown = await loadImage(fetchRaw, b.text);
-        if (shown !== 'failed') body.push(`<div class="art">${'svg' in shown ? shown.svg : `<img src="${shown.uri}"/>`}</div>`);
+        if (shown !== 'failed') {
+          const art = 'svg' in shown ? shown.svg : `<img src="${shown.uri}"/>`;
+          const layout = b.imageLayout;
+          if (layout) {
+            const crop = layout.crop ?? { left: 0, top: 0, right: 1, bottom: 1 };
+            const w = crop.right - crop.left;
+            const h = crop.bottom - crop.top;
+            const width = layout.width ? `${Number(layout.width)}px` : '100%';
+            body.push(`<div class="crop" style="width:${width};aspect-ratio:${w / (h * shown.aspect)}"><div style="position:absolute;width:${100/w}%;height:${100/h}%;left:${-100*crop.left/w}%;top:${-100*crop.top/h}%">${art}</div></div>`);
+          } else {
+            body.push(`<div class="art">${art}</div>`);
+          }
+        }
         break;
       }
       default:
@@ -85,6 +97,7 @@ h1{font-size:22pt}h2{font-size:17pt}h3{font-size:14pt}
 blockquote{border-left:3px solid ${light.accent};margin:8px 0;padding-left:12px;font-style:italic}
 pre{background:#f3f1ec;padding:10px;border-radius:6px;white-space:pre-wrap}
 code{background:#f3f1ec;padding:0 3px}
+.crop{position:relative;overflow:hidden;max-width:100%}.crop img,.crop svg{width:100%;height:100%}
 .art img,.art svg{max-width:100%;height:auto}
 .todo{margin:4px 0}
 </style></head><body>${title ? `<h1>${escape(title)}</h1>` : ''}${body.join('\n')}</body></html>`;

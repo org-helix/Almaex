@@ -203,7 +203,7 @@ export const templates: Template[] = [
       { title: t('L’objectif en une phrase', 'The goal in one sentence'), kind: 'note' },
       { title: t('À quoi ressemble « fini » ?', 'What does “done” look like?'), kind: 'note' },
       { title: t('Les grandes étapes', 'The main steps'), kind: 'note' },
-      { title: t('Planifie la première étape', 'Plan the first step'), detail: t('Ajoute-la dans Planning, avec une date.', 'Add it in Planning, with a date.'), kind: 'check' },
+      { title: t('Planifie la première étape', 'Plan the first step'), detail: t('Ajoute-la dans Tâches, avec une date.', 'Add it in Tasks, with a date.'), kind: 'check' },
       rating('Ta motivation', 'Your motivation'),
     ],
   },

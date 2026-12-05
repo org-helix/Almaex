@@ -1,6 +1,7 @@
 //! The server's API. Every call runs on a worker thread so the window never waits for the
 //! network; its result comes back through a channel and wakes the interface.
 
+use crate::cache::Cache;
 use crate::i18n::tr;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -105,6 +106,7 @@ pub struct Client {
     pub server: String,
     pub token: Option<String>,
     agent: ureq::Agent,
+    cache: Option<Cache>,
 }
 
 #[derive(Clone, Copy)]
@@ -127,7 +129,17 @@ impl Client {
             server: normalize_server(server),
             token,
             agent,
+            cache: None,
         }
+    }
+
+    pub fn with_cache(mut self, cache: Cache) -> Self {
+        self.cache = Some(cache);
+        self
+    }
+
+    pub fn cache(&self) -> Option<Cache> {
+        self.cache.clone()
     }
 
     pub fn call<T: DeserializeOwned>(
@@ -146,7 +158,13 @@ impl Client {
             (Method::Patch, b) => with_auth(self.agent.patch(&url), &auth)
                 .send_json(b.unwrap_or(&Value::Object(Default::default()))),
         };
-        read_json(response)
+        let value: Value = read_json(response)?;
+        if !matches!(method, Method::Get)
+            && let Some(cache) = &self.cache
+        {
+            cache.mutated(method, path, &value);
+        }
+        serde_json::from_value(value).map_err(|_| ApiError::NotHelix)
     }
 
     /// Sends `bytes` as the body (an image), with their type; the answer is JSON.

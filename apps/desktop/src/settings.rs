@@ -97,7 +97,23 @@ impl SettingsPage {
                     ui.label(theme::eyebrow(tr("Couleurs", "Colours")));
                     ui.horizontal_wrapped(|ui| {
                         for tint in theme::Tint::ALL {
-                            if ui::chip(ui, tint.label(), env.settings.tint == tint).clicked() {
+                            let c = pal();
+                            let selected = env.settings.tint == tint;
+                            let color = tint.swatch(c.dark);
+                            let swatch =
+                                egui::Atom::paint(egui::Vec2::splat(10.0), move |ui, a| {
+                                    ui.painter().circle_filled(a.rect.center(), 5.0, color);
+                                });
+                            let label = RichText::new(tint.label())
+                                .family(theme::medium())
+                                .color(c.text);
+                            let button = egui::Button::new((swatch, label))
+                                .wrap_mode(egui::TextWrapMode::Extend)
+                                .selected(selected)
+                                .fill(if selected { c.selected } else { c.fill })
+                                .corner_radius(255)
+                                .min_size(egui::vec2(0.0, 32.0));
+                            if ui.add(button).clicked() {
                                 env.settings.tint = tint;
                                 theme::set_tint(&ctx, tint);
                             }

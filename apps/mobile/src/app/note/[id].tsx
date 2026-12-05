@@ -1,6 +1,6 @@
 import { blocksToMarkdown, newBlock, noteLinks, type Block, type Note, type NoteGraph } from '@helix-study/shared';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { FileText, ImagePlus, Link2, Share as ShareIcon } from 'lucide-react-native';
+import { FileText, ImagePlus, Link2, Maximize, Minimize, Share as ShareIcon } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -13,33 +13,60 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import { BlockEditor } from '../../components/BlockEditor';
 import { pickAndSendImage } from '../../components/NoteImage';
 import { Button, ErrorText, IconButton, Txt } from '../../components/ui';
 import { errorText, useApp } from '../../lib/app';
+import { dataCache } from '../../lib/cache';
+import { useWide } from '../../lib/layout';
 import { shareNotePdf } from '../../lib/pdf';
 import { radius, space, type } from '../../lib/theme';
 
 type Draft = { title: string; blocks: Block[] };
 const SAVE_DELAY_MS = 800;
 const CHECK_MS = 30_000;
+const toDraft = (note: Note): Draft => ({
+  title: note.title,
+  blocks: note.blocks.length ? note.blocks : [newBlock()],
+});
 
-/** A note, saved automatically shortly after each change (online-only for now). */
+/** Opens the last cached note and saves changes automatically when connected. */
 export default function NoteScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { api, fetchRaw, t, colors } = useApp();
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const { api, fetchRaw, t, colors, motion } = useApp();
+  const wide = useWide();
+  const [fullWidth, setFullWidth] = useState(false);
+  const [viewportWidth, setViewportWidth] = useState(0);
+  const contentWidth = viewportWidth || 760;
+  const editorWidth = fullWidth ? contentWidth : Math.min(760, contentWidth);
+  const editorSize = useAnimatedStyle(() => ({
+    maxWidth: motion ? withTiming(editorWidth, { duration: 240 }) : editorWidth,
+  }), [editorWidth, motion]);
+  const notePath = `/api/notes/${id}`;
+  const [draft, setDraft] = useState<Draft | null>(() => {
+    const cached = dataCache.peek<Note>(notePath);
+    return cached ? toDraft(cached) : null;
+  });
   const [status, setStatus] = useState<'saved' | 'saving' | 'error'>('saved');
   const [error, setError] = useState('');
   const unsaved = useRef<Draft | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
+  const edited = useRef(0);
   const load = useCallback(() => {
-    api<Note>(`/api/notes/${id}`)
-      .then((note) => setDraft({ title: note.title, blocks: note.blocks.length ? note.blocks : [newBlock()] }))
-      .catch((e) => setError(errorText(e, t)));
-  }, [api, id, t]);
+    const beforeLoad = edited.current;
+    let current = true;
+    api<Note>(notePath)
+      .then((note) => {
+        if (current && edited.current === beforeLoad) setDraft(toDraft(note));
+      })
+      .catch((e) => {
+        if (current && !dataCache.peek<Note>(notePath)) setError(errorText(e, t));
+      });
+    return () => { current = false; };
+  }, [api, notePath, t]);
   useEffect(load, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The other notes' titles, suggested while writing a [[link]].
@@ -54,7 +81,6 @@ export default function NoteScreen() {
   // another device changed the note? Not more often: on the shared server each check counts.
   // shortcut: fetches the whole note each time, fine for text; a "changed since" route would
   // spare big drawings.
-  const edited = useRef(0);
   const draftRef = useRef(draft);
   useEffect(() => {
     draftRef.current = draft;
@@ -69,7 +95,8 @@ export default function NoteScreen() {
           // Changed here meanwhile: the local text wins, and is saved over it.
           if (!local || unsaved.current || edited.current > sent) return;
           const blocks = note.blocks.length ? note.blocks : [newBlock()];
-          if (note.title === local.title && blocksToMarkdown(blocks) === blocksToMarkdown(local.blocks)) return;
+          if (note.title === local.title && blocksToMarkdown(blocks) === blocksToMarkdown(local.blocks)
+            && blocks.every((b, i) => JSON.stringify(b.imageLayout) === JSON.stringify(local.blocks[i]?.imageLayout))) return;
           // Block ids are made anew on each save: keep ours where we can, so the field being
           // edited keeps the keyboard.
           setDraft({ title: note.title, blocks: blocks.map((b, i) => ({ ...b, id: local.blocks[i]?.id ?? b.id })) });
@@ -178,6 +205,14 @@ export default function NoteScreen() {
               <Txt variant="caption" accessibilityLiveRegion="polite" color={status === 'error' ? colors.danger : colors.muted}>
                 {draft ? statusText : ''}
               </Txt>
+              {wide || fullWidth ? (
+                <IconButton
+                  icon={fullWidth ? Minimize : Maximize}
+                  label={fullWidth ? t.exitFullWidth : t.enterFullWidth}
+                  onPress={() => setFullWidth((value) => !value)}
+                  size={20}
+                />
+              ) : null}
               <IconButton icon={ImagePlus} label={t.insertImage} onPress={addImage} size={20} />
               <IconButton icon={FileText} label={t.exportPdf} onPress={exportPdf} size={20} />
               <IconButton icon={ShareIcon} label={t.share} onPress={share} size={20} />
@@ -203,54 +238,65 @@ export default function NoteScreen() {
           )}
         </View>
       ) : (
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={100}>
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ paddingHorizontal: space(5), paddingBottom: space(10), width: '100%', maxWidth: 760, alignSelf: 'center' }}
-          >
-            <TextInput
-              accessibilityLabel={t.titlePlaceholder}
-              value={draft.title}
-              onChangeText={(title) => update({ ...draft, title })}
-              placeholder={t.titlePlaceholder}
-              placeholderTextColor={colors.muted}
-              maxLength={200}
-              multiline
-              blurOnSubmit
-              style={[type.display, { color: colors.text, paddingVertical: space(2), marginBottom: space(2) }]}
-            />
-            {error ? <ErrorText>{error}</ErrorText> : null}
-            <BlockEditor blocks={draft.blocks} titles={titles} onChange={(blocks) => update({ ...draft, blocks })} />
-            {links.length > 0 && (
-              <View style={{ gap: space(2), marginTop: space(4) }}>
-                <Txt variant="caption" color={colors.muted}>
-                  {t.linkedNotes}
-                </Txt>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2) }}>
-                  {links.map((title) => (
-                    <Pressable
-                      key={title}
-                      accessibilityRole="link"
-                      onPress={() => openLink(title)}
-                      style={({ pressed }) => ({
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: space(1),
-                        paddingHorizontal: space(3),
-                        paddingVertical: space(1.5),
-                        borderRadius: radius.full,
-                        backgroundColor: pressed ? colors.fillHover : colors.fill,
-                      })}
-                    >
-                      <Link2 size={14} color={colors.link} />
-                      <Txt variant="label" color={colors.link}>
-                        {title}
-                      </Txt>
-                    </Pressable>
-                  ))}
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          keyboardVerticalOffset={100}
+          onLayout={(event) => setViewportWidth(event.nativeEvent.layout.width)}
+        >
+          <ScrollView keyboardShouldPersistTaps="handled">
+            <Animated.View
+              style={[{
+                paddingHorizontal: space(5),
+                paddingBottom: space(10),
+                width: '100%',
+                alignSelf: 'center',
+              }, editorSize]}
+            >
+              <TextInput
+                accessibilityLabel={t.titlePlaceholder}
+                value={draft.title}
+                onChangeText={(title) => update({ ...draft, title })}
+                placeholder={t.titlePlaceholder}
+                placeholderTextColor={colors.muted}
+                maxLength={200}
+                multiline
+                blurOnSubmit
+                style={[type.display, { color: colors.text, paddingVertical: space(2), marginBottom: space(2) }]}
+              />
+              {error ? <ErrorText>{error}</ErrorText> : null}
+              <BlockEditor blocks={draft.blocks} titles={titles} onChange={(blocks) => update({ ...draft, blocks })} />
+              {links.length > 0 && (
+                <View style={{ gap: space(2), marginTop: space(4) }}>
+                  <Txt variant="caption" color={colors.muted}>
+                    {t.linkedNotes}
+                  </Txt>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2) }}>
+                    {links.map((title) => (
+                      <Pressable
+                        key={title}
+                        accessibilityRole="link"
+                        onPress={() => openLink(title)}
+                        style={({ pressed }) => ({
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: space(1),
+                          paddingHorizontal: space(3),
+                          paddingVertical: space(1.5),
+                          borderRadius: radius.full,
+                          backgroundColor: pressed ? colors.fillHover : colors.fill,
+                        })}
+                      >
+                        <Link2 size={14} color={colors.link} />
+                        <Txt variant="label" color={colors.link}>
+                          {title}
+                        </Txt>
+                      </Pressable>
+                    ))}
+                  </View>
                 </View>
-              </View>
-            )}
+              )}
+            </Animated.View>
           </ScrollView>
         </KeyboardAvoidingView>
       )}

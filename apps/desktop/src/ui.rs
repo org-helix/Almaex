@@ -1,8 +1,10 @@
 //! Small building blocks shared by the screens, on top of the Helix theme (theme.rs).
 
-use crate::api::{ApiError, Pending};
+use crate::api::{self, ApiError, Client, Pending};
+use crate::cache::{Cache, Ticket};
 use crate::theme::{self, pal};
 use eframe::egui::{self, Color32, CornerRadius, Margin, Response, RichText, Sense, Ui, vec2};
+use serde::de::DeserializeOwned;
 
 /// A gap between two columns that resizes them when dragged: how far it moved.
 pub fn splitter(ui: &mut Ui, height: f32) -> f32 {
@@ -26,8 +28,21 @@ pub fn splitter(ui: &mut Ui, height: f32) -> f32 {
 /// Something loaded from the server: the last data, the call in flight, the last error.
 pub struct Load<T> {
     pub data: Option<T>,
-    pending: Option<Pending<T>>,
+    pending: Option<Waiting<T>>,
     pub error: Option<String>,
+}
+
+struct Cached<T> {
+    value: T,
+    raw: serde_json::Value,
+    cache: Cache,
+    ticket: Ticket,
+    path: String,
+}
+
+enum Waiting<T> {
+    Plain(Pending<T>),
+    Cached(Pending<Cached<T>>),
 }
 
 impl<T> Default for Load<T> {
@@ -42,27 +57,95 @@ impl<T> Default for Load<T> {
 
 impl<T> Load<T> {
     pub fn start(&mut self, pending: Pending<T>) {
-        self.pending = Some(pending);
+        self.pending = Some(Waiting::Plain(pending));
     }
+
     pub fn loading(&self) -> bool {
         self.pending.is_some()
     }
+
+    /// Shows the last body at once, then refreshes it. Old data survives an offline refresh;
+    /// a response older than a successful mutation is discarded by its cache ticket.
+    pub fn cached(&mut self, ctx: &egui::Context, client: &Client, path: &str)
+    where
+        T: DeserializeOwned + Send + 'static,
+    {
+        let Some(cache) = client.cache() else {
+            let c = client.clone();
+            let path = path.to_owned();
+            self.start(api::spawn(ctx, move || c.get(&path)));
+            return;
+        };
+        self.data = cache
+            .get(path)
+            .and_then(|raw| serde_json::from_value(raw).ok());
+        self.error = None;
+        let ticket = cache.ticket();
+        let c = client.clone();
+        let request_path = path.to_owned();
+        let response_path = request_path.clone();
+        self.pending = Some(Waiting::Cached(api::spawn(ctx, move || {
+            let raw: serde_json::Value = c.get(&request_path)?;
+            let value = serde_json::from_value(raw.clone()).map_err(|_| ApiError::NotHelix)?;
+            Ok(Cached {
+                value,
+                raw,
+                cache,
+                ticket,
+                path: response_path,
+            })
+        })));
+    }
+
     /// Takes the result when it arrives; true when new data came in.
     pub fn poll(&mut self) -> bool {
-        let Some(result) = self.pending.as_ref().and_then(Pending::poll) else {
-            return false;
-        };
-        self.pending = None;
-        match result {
-            Ok(data) => {
-                self.data = Some(data);
-                self.error = None;
-                true
+        match self.pending.as_ref() {
+            Some(Waiting::Plain(pending)) => {
+                let Some(result) = pending.poll() else {
+                    return false;
+                };
+                self.pending = None;
+                match result {
+                    Ok(data) => {
+                        self.data = Some(data);
+                        self.error = None;
+                        true
+                    }
+                    Err(e) => {
+                        self.error = Some(e.message());
+                        false
+                    }
+                }
             }
-            Err(e) => {
-                self.error = Some(e.message());
-                false
+            Some(Waiting::Cached(pending)) => {
+                let Some(result) = pending.poll() else {
+                    return false;
+                };
+                self.pending = None;
+                match result {
+                    Ok(Cached {
+                        value,
+                        raw,
+                        cache,
+                        ticket,
+                        path,
+                    }) => {
+                        if !cache.commit(ticket, &path, raw) {
+                            return false;
+                        }
+                        self.data = Some(value);
+                        self.error = None;
+                        true
+                    }
+                    Err(e) => {
+                        if self.data.is_none() {
+                            self.error = Some(e.message());
+                        }
+                        false
+                    }
+                }
             }
+            None => false,
         }
     }
 }

@@ -6,3 +6,5 @@ export * from './sunset';
 export * from './graph';
 export * from './focus';
 export * from './links';
+
+export * from './study-methods';

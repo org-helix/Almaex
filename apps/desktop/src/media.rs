@@ -3,6 +3,7 @@
 
 use crate::api::{self, ApiError, Client, Pending};
 use crate::i18n::tr;
+use crate::model::{ImageCrop, ImageLayout};
 use crate::theme::{self, pal};
 use eframe::egui::{self, ColorImage, TextureHandle, Vec2, vec2};
 use image::{DynamicImage, ImageFormat};
@@ -28,7 +29,13 @@ pub struct Images(HashMap<String, Slot>);
 
 impl Images {
     /// Image `id` at its own size, never wider than the column. Clickable (for its menu).
-    pub fn show(&mut self, ui: &mut egui::Ui, client: &Client, id: &str) -> egui::Response {
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        client: &Client,
+        id: &str,
+        layout: &mut ImageLayout,
+    ) -> egui::Response {
         let slot = self.0.entry(id.to_owned()).or_insert_with(|| {
             let c = client.clone();
             let path = format!("/api/attachments/{id}");
@@ -51,11 +58,65 @@ impl Images {
         let width = ui.available_width();
         match slot {
             Slot::Ready(texture, size) => {
-                let shown = *size * (width / size.x).min(1.0);
+                let full = ImageCrop {
+                    left: 0.,
+                    top: 0.,
+                    right: 1.,
+                    bottom: 1.,
+                };
+                let crop = layout.crop.unwrap_or(full);
+                let native = vec2(
+                    size.x * (crop.right - crop.left),
+                    size.y * (crop.bottom - crop.top),
+                );
+                let w = layout.width.unwrap_or(native.x).min(width).max(1.);
+                let shown = vec2(w, w * native.y / native.x);
+                let uv = egui::Rect::from_min_max(
+                    egui::pos2(crop.left, crop.top),
+                    egui::pos2(crop.right, crop.bottom),
+                );
                 let (rect, resp) = ui.allocate_exact_size(shown, egui::Sense::click());
                 egui::Image::new((texture.id(), shown))
+                    .uv(uv)
                     .corner_radius(8)
                     .paint_at(ui, rect);
+                ui.collapsing(tr("Modifier l’image", "Edit image"), |ui| {
+                    let mut desired = w;
+                    if ui
+                        .add(
+                            egui::Slider::new(&mut desired, 32.0..=2048.0)
+                                .logarithmic(true)
+                                .integer()
+                                .text(tr("Largeur", "Width")),
+                        )
+                        .changed()
+                    {
+                        layout.width = Some(desired);
+                    }
+                    let mut next = crop;
+                    ui.label(tr("Rogner les bords", "Crop edges"));
+                    for (edge, label, min, max) in [
+                        (&mut next.left, tr("Gauche", "Left"), 0., crop.right - 0.02),
+                        (&mut next.right, tr("Droite", "Right"), crop.left + 0.02, 1.),
+                        (&mut next.top, tr("Haut", "Top"), 0., crop.bottom - 0.02),
+                        (&mut next.bottom, tr("Bas", "Bottom"), crop.top + 0.02, 1.),
+                    ] {
+                        ui.add(
+                            egui::Slider::new(edge, min..=max)
+                                .show_value(false)
+                                .text(label),
+                        );
+                    }
+                    if next != crop {
+                        layout.crop = Some(next);
+                    }
+                    if ui
+                        .button(tr("Rétablir l’original", "Restore original"))
+                        .clicked()
+                    {
+                        *layout = ImageLayout::default();
+                    }
+                });
                 resp
             }
             Slot::Loading(_) => {
@@ -176,6 +237,31 @@ pub fn prepare(path: &Path) -> Result<(Vec<u8>, &'static str), String> {
     Ok((bytes, mime))
 }
 
+/// Preserve transparency and fit the server limit even for noisy screenshots.
+pub fn clipboard_png(pixels: &ColorImage) -> Option<Vec<u8>> {
+    let rgba = pixels
+        .pixels
+        .iter()
+        .flat_map(|p| p.to_srgba_unmultiplied())
+        .collect();
+    let mut img = DynamicImage::ImageRgba8(image::RgbaImage::from_raw(
+        pixels.width() as u32,
+        pixels.height() as u32,
+        rgba,
+    )?);
+    if img.width().max(img.height()) > MAX_SIDE {
+        img = img.thumbnail(MAX_SIDE, MAX_SIDE);
+    }
+    loop {
+        let mut out = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut out, ImageFormat::Png).ok()?;
+        if out.get_ref().len() <= MAX_BYTES {
+            return Some(out.into_inner());
+        }
+        img = img.thumbnail((img.width() * 3 / 4).max(1), (img.height() * 3 / 4).max(1));
+    }
+}
+
 /// A photo as it is if it is small enough, else scaled down and encoded again.
 fn shrink(bytes: Vec<u8>, mime: &'static str) -> Option<(Vec<u8>, &'static str)> {
     let img = image::load_from_memory(&bytes).ok()?;
@@ -198,8 +284,18 @@ fn shrink(bytes: Vec<u8>, mime: &'static str) -> Option<(Vec<u8>, &'static str)>
 
 /// An image's bytes (PNG, JPEG or SVG) as a PNG without transparency, on white: what the
 /// PDF export takes.
-pub fn paper_picture(bytes: &[u8]) -> Option<Vec<u8>> {
+pub fn paper_picture(bytes: &[u8], crop: Option<ImageCrop>) -> Option<Vec<u8>> {
     let (pixels, _) = decode(bytes)?;
+    let pixels = if let Some(c) = crop {
+        let [w, h] = pixels.size;
+        let x = ((c.left * w as f32).floor() as usize).min(w - 1);
+        let y = ((c.top * h as f32).floor() as usize).min(h - 1);
+        let right = ((c.right * w as f32).ceil() as usize).clamp(x + 1, w);
+        let bottom = ((c.bottom * h as f32).ceil() as usize).clamp(y + 1, h);
+        pixels.region_by_pixels([x, y], [right - x, bottom - y])
+    } else {
+        pixels
+    };
     let [w, h] = pixels.size;
     let rgba: Vec<u8> = pixels
         .pixels
@@ -294,6 +390,22 @@ pub fn sending(ui: &mut egui::Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exports_only_the_selected_part_of_a_pasted_image() {
+        let pixels = ColorImage::from_rgba_unmultiplied([2, 1], &[255, 0, 0, 255, 0, 0, 255, 255]);
+        let bytes = clipboard_png(&pixels).unwrap();
+        let right = ImageCrop {
+            left: 0.5,
+            top: 0.,
+            right: 1.,
+            bottom: 1.,
+        };
+        let cropped = paper_picture(&bytes, Some(right)).unwrap();
+        let image = image::load_from_memory(&cropped).unwrap().to_rgb8();
+        assert_eq!(image.dimensions(), (1, 1));
+        assert_eq!(image.get_pixel(0, 0).0, [0, 0, 255]);
+    }
 
     #[test]
     fn scales_big_photos_down_and_keeps_small_ones() {

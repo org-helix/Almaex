@@ -2,7 +2,7 @@
 //! Markdown, the day layout, task sections, run scores and streaks. They must behave like
 //! the TypeScript ones: the tests read the same fixture (`packages/shared/fixtures`).
 
-use crate::model::{Block, Run, Step};
+use crate::model::Block;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -22,6 +22,8 @@ pub fn block(kind: &str, text: &str) -> Block {
         kind: kind.to_owned(),
         text: text.to_owned(),
         checked: (kind == "todo").then_some(false),
+        depth: None,
+        image_layout: None,
     }
 }
 
@@ -120,13 +122,19 @@ pub fn markdown_to_blocks(markdown: &str) -> Vec<Block> {
             blocks.push(block("image", id));
             continue;
         }
+        let depth = (line.bytes().take_while(|b| *b == b' ').count() / 2).min(100) as u32;
         if let Some((checked, title)) = task {
             let mut b = block("todo", title);
             b.checked = Some(checked);
+            b.depth = (depth > 0).then_some(depth);
             blocks.push(b);
             continue;
         }
-        blocks.push(apply_shortcut(line.trim()));
+        let mut b = apply_shortcut(line.trim());
+        if depth > 0 && LISTS.contains(&b.kind.as_str()) {
+            b.depth = Some(depth);
+        }
+        blocks.push(b);
     }
     blocks
 }
@@ -134,13 +142,20 @@ pub fn markdown_to_blocks(markdown: &str) -> Vec<Block> {
 /// `blocksToMarkdown`.
 pub fn blocks_to_markdown(blocks: &[Block]) -> String {
     let mut out = String::new();
-    let mut number = 0;
+    let mut numbers: Vec<u32> = Vec::new();
     for (i, b) in blocks.iter().enumerate() {
         let prev = i.checked_sub(1).map(|p| &blocks[p]);
         let same = prev.is_some_and(|p| p.kind == b.kind);
-        number = if b.kind == "numbered" && same {
-            number + 1
+        let depth = (b.depth.unwrap_or(0) as usize).min(100);
+        let number = if b.kind == "numbered" {
+            if numbers.len() <= depth {
+                numbers.resize(depth + 1, 0);
+            }
+            numbers[depth] += 1;
+            numbers.truncate(depth + 1);
+            numbers[depth]
         } else {
+            numbers.clear();
             1
         };
         if i > 0 {
@@ -149,6 +164,9 @@ pub fn blocks_to_markdown(blocks: &[Block]) -> String {
             } else {
                 "\n\n"
             });
+        }
+        if LISTS.contains(&b.kind.as_str()) {
+            out.push_str(&"  ".repeat(depth));
         }
         match b.kind.as_str() {
             "code" => out.push_str(&format!("```\n{}\n```", b.text)),
@@ -267,33 +285,6 @@ pub fn task_section(done: bool, due: Option<&str>, today: &str) -> Section {
     }
 }
 
-// ── Systems ─────────────────────────────────────────────────────────────────
-
-/// `runScore`: the average of a run's ratings.
-pub fn run_score(steps: &[Step], run: &Run) -> Option<f32> {
-    let values: Vec<f32> = steps
-        .iter()
-        .filter(|s| s.kind == "rating")
-        .filter_map(|s| run.answers.get(&s.id)?.value.map(f32::from))
-        .collect();
-    (!values.is_empty()).then(|| values.iter().sum::<f32>() / values.len() as f32)
-}
-
-/// `streak`: days in a row up to `today` with a finished run (today may still be to come).
-pub fn streak(days: &[chrono::NaiveDate], today: chrono::NaiveDate) -> u32 {
-    let mut d = if days.contains(&today) {
-        today
-    } else {
-        today - chrono::Days::new(1)
-    };
-    let mut n = 0;
-    while days.contains(&d) {
-        n += 1;
-        d = d - chrono::Days::new(1);
-    }
-    n
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -326,6 +317,18 @@ mod tests {
         );
         assert_eq!(blocks[8].checked, Some(true));
         assert_eq!(blocks_to_markdown(&blocks), FIXTURE);
+    }
+
+    #[test]
+    fn round_trips_nested_lists_like_typescript() {
+        let md = "- a\n  - b\n\n1. parent\n  1. child\n    1. grandchild\n2. next\n\n- [ ] first\n  - [x] second\n";
+        let blocks = markdown_to_blocks(md);
+        let depths: Vec<u32> = blocks.iter().map(|b| b.depth.unwrap_or(0)).collect();
+        assert_eq!(depths, [0, 1, 0, 1, 2, 0, 0, 1]);
+        assert_eq!(blocks_to_markdown(&blocks), md);
+        assert!(serde_json::to_string(&blocks[1]).is_ok_and(|json| json.contains("\"depth\":1")));
+        let old: Block = serde_json::from_str(r#"{"id":"a","type":"bullet","text":"a"}"#).unwrap();
+        assert_eq!(old.depth, None);
     }
 
     #[test]
@@ -372,7 +375,7 @@ mod tests {
     }
 
     #[test]
-    fn sorts_tasks_and_counts_streaks() {
+    fn sorts_tasks() {
         assert_eq!(
             task_section(false, Some("2026-11-30"), "2026-12-01"),
             Section::Late
@@ -382,10 +385,5 @@ mod tests {
             Section::Today
         );
         assert_eq!(task_section(true, None, "2026-12-01"), Section::Done);
-        let d = |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
-        let today = d("2026-12-01");
-        assert_eq!(streak(&[d("2026-11-29"), d("2026-11-30"), today], today), 3);
-        assert_eq!(streak(&[d("2026-11-29"), d("2026-11-30")], today), 2);
-        assert_eq!(streak(&[d("2026-11-28")], today), 0);
     }
 }

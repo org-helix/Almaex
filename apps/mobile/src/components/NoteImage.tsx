@@ -2,17 +2,19 @@
  * Images in notes (as on the computer): picked from the phone's photos, scaled down to 2048 px
  * and sent to the server, which keeps them; shown from the server with the session's token.
  */
-import { MAX_IMAGE_BYTES, type Attachment } from '@helix-study/shared';
+import { imageLayoutSchema, MAX_IMAGE_BYTES, type Attachment, type ImageLayout } from '@helix-study/shared';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, View } from 'react-native';
+import { ActivityIndicator, Image, Modal, Pressable, ScrollView, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { useApp } from '../lib/app';
 import { radius, space } from '../lib/theme';
-import { Txt } from './ui';
+import { Button, Field, Heading, Txt } from './ui';
 
 const MAX_SIDE = 2048;
+const fullImage = { left: 0, top: 0, right: 1, bottom: 1 };
+const cropEdges = ['left', 'top', 'right', 'bottom'] as const;
 
 type Shown = { uri: string; aspect: number } | { svg: string; aspect: number } | 'failed';
 
@@ -55,9 +57,15 @@ export function loadImage(fetchRaw: ReturnType<typeof useApp>['fetchRaw'], id: s
   return shown;
 }
 
-/** An image block: as wide as the text, at its own proportions. A long press deletes it. */
-export function NoteImage({ id, onLongPress }: { id: string; onLongPress: () => void }) {
+/** An image block. Tap to edit its layout or hold to remove it. */
+export function NoteImage({ id, layout, onLayoutChange, onLongPress }: {
+  id: string;
+  layout?: ImageLayout;
+  onLayoutChange: (layout: ImageLayout | undefined) => void;
+  onLongPress: () => void;
+}) {
   const { colors, t, fetchRaw } = useApp();
+  const [editing, setEditing] = useState(false);
   const [shown, setShown] = useState<Shown | null>(null);
   useEffect(() => {
     let live = true;
@@ -66,27 +74,81 @@ export function NoteImage({ id, onLongPress }: { id: string; onLongPress: () => 
       live = false;
     };
   }, [fetchRaw, id]);
+  const crop = layout?.crop ?? fullImage;
+  const w = crop.right - crop.left;
+  const h = crop.bottom - crop.top;
   return (
-    <Pressable accessibilityRole="image" accessibilityLabel={t.blockNames.image} onLongPress={onLongPress} style={{ marginVertical: space(2) }}>
-      {shown === null && (
-        <View style={{ height: 120, borderRadius: radius.md, backgroundColor: colors.fill, justifyContent: 'center' }}>
-          <ActivityIndicator color={colors.accent} />
-        </View>
+    <View style={{ marginVertical: space(2) }}>
+      <Pressable accessibilityRole="imagebutton" accessibilityLabel={t.editImageLayout} onPress={() => setEditing(true)} onLongPress={onLongPress}>
+        {shown === null && (
+          <View style={{ height: 120, borderRadius: radius.md, backgroundColor: colors.fill, justifyContent: 'center' }}>
+            <ActivityIndicator color={colors.accent} />
+          </View>
+        )}
+        {shown === 'failed' && (
+          <View style={{ height: 48, borderRadius: radius.md, backgroundColor: colors.fill, justifyContent: 'center', alignItems: 'center' }}>
+            <Txt variant="caption">{t.imageNotFound}</Txt>
+          </View>
+        )}
+        {shown && shown !== 'failed' && (
+          <View style={{ width: layout?.width ?? '100%', maxWidth: '100%', aspectRatio: w / (h * shown.aspect), overflow: 'hidden', borderRadius: radius.md }}>
+            <View style={{ position: 'absolute', width: `${100 / w}%`, height: `${100 / h}%`, left: `${-100 * crop.left / w}%`, top: `${-100 * crop.top / h}%` }}>
+              {'svg' in shown ? <SvgXml xml={shown.svg} width="100%" height="100%" /> : <Image source={{ uri: shown.uri }} style={{ width: '100%', height: '100%' }} resizeMode="stretch" />}
+            </View>
+          </View>
+        )}
+      </Pressable>
+      {editing && (
+        <ImageLayoutEditor layout={layout} onClose={() => setEditing(false)} onSave={(next) => {
+          onLayoutChange(next);
+          setEditing(false);
+        }} />
       )}
-      {shown === 'failed' && (
-        <View style={{ height: 48, borderRadius: radius.md, backgroundColor: colors.fill, justifyContent: 'center', alignItems: 'center' }}>
-          <Txt variant="caption">{t.imageNotFound}</Txt>
-        </View>
-      )}
-      {shown && shown !== 'failed' && 'uri' in shown && (
-        <Image source={{ uri: shown.uri }} style={{ width: '100%', aspectRatio: 1 / shown.aspect, borderRadius: radius.md }} resizeMode="contain" />
-      )}
-      {shown && shown !== 'failed' && 'svg' in shown && (
-        <View style={{ width: '100%', aspectRatio: 1 / shown.aspect }}>
-          <SvgXml xml={shown.svg} width="100%" height="100%" />
-        </View>
-      )}
-    </Pressable>
+    </View>
+  );
+}
+
+function ImageLayoutEditor({ layout, onClose, onSave }: {
+  layout?: ImageLayout;
+  onClose: () => void;
+  onSave: (layout: ImageLayout | undefined) => void;
+}) {
+  const { colors, t } = useApp();
+  const crop = layout?.crop ?? fullImage;
+  const [width, setWidth] = useState(layout?.width?.toString() ?? '');
+  const [edges, setEdges] = useState(() => cropEdges.map((edge) => String(Number((crop[edge] * 100).toFixed(4)))));
+  const [left, top, right, bottom] = edges.map((edge) => edge.trim() ? Number(edge.replace(',', '.')) / 100 : NaN);
+  const result = imageLayoutSchema.safeParse({
+    width: width.trim() ? Number(width.replace(',', '.')) : undefined,
+    crop: { left, top, right, bottom },
+  });
+
+  return (
+    <Modal transparent animationType="fade" onRequestClose={onClose}>
+      <View style={{ flex: 1, justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.5)', padding: space(4) }}>
+        <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, alignSelf: 'center', width: '100%', maxWidth: 460, backgroundColor: colors.panel, borderRadius: radius.lg }}
+          contentContainerStyle={{ padding: space(4), gap: space(3) }}>
+          <Heading>{t.editImageLayout}</Heading>
+          <Field label={t.imageWidth} hint={t.imageWidthHint} keyboardType="decimal-pad" value={width} onChangeText={setWidth} />
+          <Txt variant="caption">{t.imageCropHint}</Txt>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2) }}>
+            {cropEdges.map((edge, i) => (
+              <View key={edge} style={{ flexBasis: '47%', flexGrow: 1 }}>
+                <Field label={t.imageCropEdges[edge]} keyboardType="decimal-pad" value={edges[i]}
+                  onChangeText={(value) => setEdges((previous) => previous.map((text, j) => i === j ? value : text))} />
+              </View>
+            ))}
+          </View>
+          <Button label={t.resetImageLayout} kind="ghost" onPress={() => onSave(undefined)} />
+          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: space(2) }}>
+            <Button label={t.cancel} kind="ghost" compact onPress={onClose} />
+            <Button label={t.save} compact disabled={!result.success} onPress={() => {
+              if (result.success) onSave(result.data);
+            }} />
+          </View>
+        </ScrollView>
+      </View>
+    </Modal>
   );
 }
 

@@ -1,36 +1,30 @@
 import type { TrashedNote } from '@helix-study/shared';
-import { useFocusEffect } from 'expo-router';
 import { RotateCcw, Trash, Trash2 } from 'lucide-react-native';
-import { useCallback, useRef, useState, type ComponentRef } from 'react';
+import { useRef, useState, type ComponentRef } from 'react';
 import { Alert, FlatList, Pressable, View } from 'react-native';
 import Swipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import Animated, { FadeOut, LinearTransition } from 'react-native-reanimated';
 import { Button, Empty, ErrorText, ListRow, Txt } from '../components/ui';
 import { errorText, useApp } from '../lib/app';
 import { radius, space } from '../lib/theme';
+import { useCachedApi } from '../lib/useCachedApi';
 
 /** Deleted notes, kept 30 days: swipe one to restore it or delete it for good. */
 export default function TrashScreen() {
   const { api, t, colors } = useApp();
-  const [notes, setNotes] = useState<TrashedNote[] | null>(null);
-  // When the list was read: "deleted N days ago" counts from it.
-  const [now, setNow] = useState(0);
-  const [error, setError] = useState('');
+  const { data: notes, error, reload } = useCachedApi<TrashedNote[]>('/api/trash');
+  const [now] = useState(Date.now);
+  const [actionError, setActionError] = useState('');
 
-  const load = useCallback(async () => {
+  const act = async (work: () => Promise<unknown>) => {
+    setActionError('');
     try {
-      setNotes(await api<TrashedNote[]>('/api/trash'));
-      setNow(Date.now());
+      await work();
+      await reload();
     } catch (e) {
-      setError(errorText(e, t));
+      setActionError(errorText(e, t));
     }
-  }, [api, t]);
-  useFocusEffect(useCallback(() => void load(), [load]));
-
-  const act = (work: () => Promise<unknown>) =>
-    work()
-      .catch((e) => setError(errorText(e, t)))
-      .then(load);
+  };
 
   const forever = (note: TrashedNote) =>
     Alert.alert(t.deleteForeverConfirm(note.title || t.untitled), t.cannotUndo, [
@@ -49,7 +43,7 @@ export default function TrashScreen() {
           <Txt variant="bodyS" color={colors.muted}>
             {t.trashHint}
           </Txt>
-          <ErrorText>{error}</ErrorText>
+          <ErrorText>{actionError || error}</ErrorText>
         </View>
       }
       ListEmptyComponent={notes ? <Empty icon={Trash} title={t.trash} text={t.trashEmpty} /> : undefined}
@@ -82,7 +76,7 @@ export default function TrashScreen() {
 function TrashRow({ note, now, onRestore, onDelete }: { note: TrashedNote; now: number; onRestore: () => void; onDelete: () => void }) {
   const { t, colors } = useApp();
   const swipe = useRef<ComponentRef<typeof Swipeable>>(null);
-  const days = Math.floor((now - Date.parse(note.deletedAt)) / 864e5);
+  const days = Math.max(0, Math.floor((now - Date.parse(note.deletedAt)) / 864e5));
   const action = (label: string, Icon: typeof Trash, bg: string, fg: string, run: () => void) => (
     <Pressable
       accessibilityRole="button"

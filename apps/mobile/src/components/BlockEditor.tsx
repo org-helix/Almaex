@@ -5,8 +5,10 @@
  */
 import {
   backspaceAtStart,
+  blockNumbers,
   completeLink,
   editText,
+  indentBlock,
   inlineSpans,
   linkQuery,
   newBlock,
@@ -23,6 +25,7 @@ import {
   type Edit,
   type InlineStyle,
 } from '@helix-study/shared';
+import { ListIndentDecrease, ListIndentIncrease } from 'lucide-react-native';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Alert, Platform, Pressable, Text, TextInput, View, type TextStyle } from 'react-native';
 import { useApp } from '../lib/app';
@@ -30,7 +33,7 @@ import { fonts, radius, space, type } from '../lib/theme';
 import { DrawingCanvas, DrawingPreview } from './Drawing';
 import { AnimatedCheck } from './motion';
 import { NoteImage } from './NoteImage';
-import { Txt } from './ui';
+import { IconButton, Txt } from './ui';
 
 // A text field's children are styled on Android and iOS; the web's <textarea> only takes a value.
 const plainValue = Platform.OS === 'web';
@@ -95,8 +98,7 @@ export function BlockEditor({ blocks, onChange, titles = [] }: { blocks: Block[]
     onChange([...blocks, block]);
   };
 
-  const numbers: number[] = [];
-  blocks.forEach((block, i) => numbers.push(block.type === 'numbered' && blocks[i - 1]?.type === 'numbered' ? numbers[i - 1]! + 1 : 1));
+  const numbers = blockNumbers(blocks);
 
   return (
     <View>
@@ -122,6 +124,8 @@ export function BlockEditor({ blocks, onChange, titles = [] }: { blocks: Block[]
             <NoteImage
               key={block.id}
               id={block.text}
+              layout={block.imageLayout}
+              onLayoutChange={(imageLayout) => onChange(blocks.map((item) => item.id === block.id ? { ...item, imageLayout } : item))}
               onLongPress={() =>
                 Alert.alert(t.deleteImageConfirm, undefined, [
                   { text: t.cancel, style: 'cancel' },
@@ -148,11 +152,20 @@ export function BlockEditor({ blocks, onChange, titles = [] }: { blocks: Block[]
           );
         }
 
-        const query = focused === i ? slashQuery(block.text) : null;
+        const code = block.type === 'code';
+        const query = focused === i && !code ? slashQuery(block.text) : null;
         const matches = query === null ? [] : slashMatches(query);
         const link = focused === i && block.type !== 'code' ? linkQuery(block.text, caret) : null;
         const found = link ? suggestTitles(titles, link.typed) : [];
         const done = block.type === 'todo' && block.checked;
+        const list = block.type === 'bullet' || block.type === 'numbered' || block.type === 'todo';
+        const pickLink = (title: string) => {
+          if (!link) return;
+          const completed = completeLink(block.text, link.from, caret, title);
+          pending.current = { id: block.id, cursor: completed.cursor };
+          setCaret(completed.cursor);
+          onChange(editText(blocks, i, completed.text).blocks);
+        };
 
         return (
           <View key={block.id}>
@@ -160,10 +173,16 @@ export function BlockEditor({ blocks, onChange, titles = [] }: { blocks: Block[]
               style={[
                 { flexDirection: 'row', alignItems: 'flex-start', gap: space(2), paddingVertical: space(0.5) },
                 block.type === 'quote' && { borderLeftWidth: 3, borderLeftColor: colors.accent, paddingLeft: space(3) },
-                block.type === 'code' && { backgroundColor: colors.tile, borderRadius: radius.sm, padding: space(3) },
+                code && {
+                  flexDirection: 'column', alignItems: 'stretch', backgroundColor: colors.tile,
+                  borderRadius: radius.md, borderWidth: 1, borderColor: colors.hairline,
+                  marginVertical: space(2), padding: space(3),
+                },
                 (block.type === 'h1' || block.type === 'h2') && { marginTop: space(3) },
+                list && { marginLeft: (block.depth ?? 0) * space(4) },
               ]}
             >
+              {code && <Txt variant="eyebrow">{t.blockNames.code}</Txt>}
               {block.type === 'bullet' && <Txt color={colors.accent}>•</Txt>}
               {block.type === 'numbered' && (
                 <Txt color={colors.accent} style={{ minWidth: 18 }}>
@@ -184,7 +203,8 @@ export function BlockEditor({ blocks, onChange, titles = [] }: { blocks: Block[]
                 scrollEnabled={false}
                 autoCapitalize={block.type === 'code' ? 'none' : 'sentences'}
                 autoCorrect={block.type !== 'code'}
-                placeholder={focused === i && !block.text ? t.writeHere : blocks.length === 1 && !block.text ? t.writeHere : undefined}
+                placeholder={code ? t.writeCode : focused === i || blocks.length === 1 ? t.writeHere : undefined}
+                accessibilityLabel={code ? t.blockNames.code : undefined}
                 placeholderTextColor={colors.muted}
                 onFocus={() => setFocused(i)}
                 // Late, so a tap on the / or [[ menu (which blurs first on the web) still lands.
@@ -194,23 +214,33 @@ export function BlockEditor({ blocks, onChange, titles = [] }: { blocks: Block[]
                   setCaret(e.nativeEvent.selection.end);
                 }}
                 onChangeText={(text) => apply(editText(blocks, i, text), i)}
-                value={plainValue ? block.text : undefined}
+                value={plainValue || code ? block.text : undefined}
                 onKeyPress={(e) => {
                   const { start, end } = selection.current;
-                  if (e.nativeEvent.key === 'Backspace' && start === 0 && end === 0) apply(backspaceAtStart(blocks, i), i);
+                  const key = e.nativeEvent as typeof e.nativeEvent & { shiftKey?: boolean; preventDefault?: () => void };
+                  if (key.key === 'Tab') {
+                    if (!key.shiftKey && link && found.length > 0) {
+                      key.preventDefault?.();
+                      pickLink(found[0]!);
+                    } else if (list) {
+                      key.preventDefault?.();
+                      apply(indentBlock(blocks, i, key.shiftKey ? -1 : 1), i);
+                    }
+                    return;
+                  }
+                  if (key.key === 'Backspace' && start === 0 && end === 0) apply(backspaceAtStart(blocks, i), i);
                 }}
                 style={[
                   type.body,
                   { flex: 1, padding: 0, color: done ? colors.muted : colors.body },
                   sizes[block.type],
+                  code && { flex: undefined, minHeight: 56, textAlignVertical: 'top' },
                   block.type.startsWith('h') && { color: colors.text },
                   done && { textDecorationLine: 'line-through' },
                   block.type === 'quote' && { fontStyle: 'italic' },
                 ]}
               >
-                {plainValue ? null : block.type === 'code' ? (
-                  block.text
-                ) : (
+                {plainValue || code ? null : (
                   // Styled children instead of `value`: formatting shows while typing.
                   <Text>
                     {inlineSpans(block.text).map((span, k) => (
@@ -222,6 +252,13 @@ export function BlockEditor({ blocks, onChange, titles = [] }: { blocks: Block[]
                 )}
               </TextInput>
             </View>
+
+            {list && focused === i && (
+              <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
+                <IconButton icon={ListIndentDecrease} label={t.outdentListItem} onPress={() => apply(indentBlock(blocks, i, -1), i)} />
+                <IconButton icon={ListIndentIncrease} label={t.indentListItem} onPress={() => apply(indentBlock(blocks, i, 1), i)} />
+              </View>
+            )}
 
             {matches.length > 0 && (
               <View style={{ backgroundColor: colors.panel, borderRadius: radius.md, marginVertical: space(1), overflow: 'hidden' }}>
@@ -252,12 +289,7 @@ export function BlockEditor({ blocks, onChange, titles = [] }: { blocks: Block[]
                   <Pressable
                     key={title}
                     accessibilityRole="menuitem"
-                    onPress={() => {
-                      const done = completeLink(block.text, link.from, caret, title);
-                      pending.current = { id: block.id, cursor: done.cursor };
-                      setCaret(done.cursor);
-                      onChange(editText(blocks, i, done.text).blocks);
-                    }}
+                    onPress={() => pickLink(title)}
                     style={({ pressed }) => ({ paddingHorizontal: space(3), minHeight: 44, justifyContent: 'center', backgroundColor: pressed ? colors.fill : 'transparent' })}
                   >
                     <Txt variant="label" numberOfLines={1}>

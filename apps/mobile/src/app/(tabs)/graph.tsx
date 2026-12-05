@@ -3,32 +3,22 @@
  * the shared spring layout. Drag to move around, pinch to zoom, tap a note to open it.
  */
 import { layoutGraph, type NoteGraph } from '@helix-study/shared';
-import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { router } from 'expo-router';
+import { useMemo, useState } from 'react';
 import { View, type LayoutChangeEvent } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import Svg, { Circle, Line, Text as SvgText } from 'react-native-svg';
 import { SectionHero } from '../../components/brand';
 import { ErrorText, Txt } from '../../components/ui';
-import { errorText, useApp } from '../../lib/app';
+import { useApp } from '../../lib/app';
 import { fonts, radius, space } from '../../lib/theme';
+import { useCachedApi } from '../../lib/useCachedApi';
 
 export default function Graph() {
-  const { api, t, colors } = useApp();
-  const [graph, setGraph] = useState<NoteGraph | null>(null);
-  const [error, setError] = useState('');
+  const { t, colors } = useApp();
+  const { data: graph, error } = useCachedApi<NoteGraph>('/api/notes/graph');
   const [size, setSize] = useState({ w: 0, h: 0 });
-
-  const load = useCallback(async () => {
-    try {
-      setGraph(await api<NoteGraph>('/api/notes/graph'));
-      setError('');
-    } catch (e) {
-      setError(errorText(e, t));
-    }
-  }, [api, t]);
-  useFocusEffect(useCallback(() => void load(), [load]));
 
   // Each note on the canvas, fitted to it, with its number of links (bigger dots for hubs).
   const drawn = useMemo(() => {

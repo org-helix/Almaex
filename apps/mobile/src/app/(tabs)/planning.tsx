@@ -1,39 +1,24 @@
-import type { Goal, Task } from '@helix-study/shared';
-import { useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import type { Task } from '@helix-study/shared';
+import { useState } from 'react';
 import { View } from 'react-native';
 import { SectionHero } from '../../components/brand';
 import { DayView } from '../../components/planning/DayView';
 import { PeriodView } from '../../components/planning/PeriodView';
 import { startOfDay } from '../../lib/dates';
-import { GoalsView } from '../../components/planning/GoalsView';
-import { TasksView } from '../../components/planning/TasksView';
 import { ErrorText, Segmented } from '../../components/ui';
-import { errorText, useApp } from '../../lib/app';
+import { useApp } from '../../lib/app';
+import { useCachedApi } from '../../lib/useCachedApi';
 import { space } from '../../lib/theme';
 
-type View_ = 'day' | 'week' | 'month' | 'tasks' | 'goals';
+type View_ = 'day' | 'week' | 'month';
 
-/** Planning: the day in time blocks, the task list, and the goals the tasks serve. */
+/** Planning: the day, week and month in time blocks. */
 export default function Planning() {
-  const { api, t, colors } = useApp();
+  const { t, colors } = useApp();
   const [view, setView] = useState<View_>('day');
   const [day, setDay] = useState(() => startOfDay(new Date()));
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [goals, setGoals] = useState<Goal[]>([]);
-  const [error, setError] = useState('');
-
-  const reload = useCallback(async () => {
-    try {
-      const [tk, gl] = await Promise.all([api<Task[]>('/api/tasks'), api<Goal[]>('/api/goals')]);
-      setTasks(tk);
-      setGoals(gl);
-      setError('');
-    } catch (e) {
-      setError(errorText(e, t));
-    }
-  }, [api, t]);
-  useFocusEffect(useCallback(() => void reload(), [reload]));
+  const { data, error, reload } = useCachedApi<Task[]>('/api/tasks');
+  const tasks = data ?? [];
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas }}>
@@ -46,8 +31,6 @@ export default function Planning() {
             { value: 'day', label: t.viewDay },
             { value: 'week', label: t.viewWeek },
             { value: 'month', label: t.viewMonth },
-            { value: 'tasks', label: t.viewTasks },
-            { value: 'goals', label: t.viewGoals },
           ]}
         />
         <ErrorText>{error}</ErrorText>
@@ -65,8 +48,6 @@ export default function Planning() {
           }}
         />
       )}
-      {view === 'tasks' && <TasksView tasks={tasks} goals={goals} reload={reload} />}
-      {view === 'goals' && <GoalsView goals={goals} tasks={tasks} reload={reload} />}
     </View>
   );
 }

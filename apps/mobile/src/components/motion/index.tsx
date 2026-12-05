@@ -21,14 +21,16 @@ export function AnimatedCheck({
   label,
   shape = 'circle',
   size = 22,
+  disabled = false,
 }: {
   checked: boolean;
   onToggle: () => void;
   label: string;
   shape?: 'circle' | 'square';
   size?: number;
+  disabled?: boolean;
 }) {
-  const { colors } = useApp();
+  const { colors, motion: animate } = useApp();
   const scale = useSharedValue(1);
   const style = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
   const On = shape === 'circle' ? CircleCheck : SquareCheck;
@@ -36,16 +38,17 @@ export function AnimatedCheck({
   return (
     <Pressable
       accessibilityRole="checkbox"
-      accessibilityState={{ checked }}
+      accessibilityState={{ checked, disabled }}
+      disabled={disabled}
       accessibilityLabel={label}
       hitSlop={8}
       onPress={() => {
-        if (!checked) {
+        if (!checked && animate) {
           scale.set(
             withSequence(withTiming(0.6, { duration: 60 }), withTiming(1.15, { duration: motion.fast }), withTiming(1, { duration: 90 })),
           );
-          tapFeedback();
         }
+        if (!checked) tapFeedback();
         onToggle();
       }}
       style={{ padding: space(1) }}

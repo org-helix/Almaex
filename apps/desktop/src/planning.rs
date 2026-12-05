@@ -24,9 +24,12 @@ enum View {
     Day,
     Week,
     Month,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum WorkView {
     Tasks,
     Goals,
-    Calendars,
 }
 
 struct BlockForm {
@@ -55,7 +58,10 @@ struct GoalForm {
 
 pub struct Planning {
     started: bool,
+    last_frame: u64,
     view: View,
+    work_view: WorkView,
+    calendars_open: bool,
     day: NaiveDate,
     tasks: Load<Vec<Task>>,
     goals: Load<Vec<Goal>>,
@@ -65,6 +71,9 @@ pub struct Planning {
     feed: Load<FeedUrl>,
     action: Action,
     new_task: String,
+    submitted_task: Option<String>,
+    toggled_task: Option<(String, bool)>,
+    completing_task: Option<(String, f64)>,
     show_done: bool,
     block: Option<BlockForm>,
     task: Option<TaskForm>,
@@ -79,7 +88,10 @@ impl Default for Planning {
     fn default() -> Self {
         Planning {
             started: false,
+            last_frame: 0,
             view: View::Day,
+            work_view: WorkView::Tasks,
+            calendars_open: false,
             day: Local::now().date_naive(),
             tasks: Load::default(),
             goals: Load::default(),
@@ -89,6 +101,9 @@ impl Default for Planning {
             feed: Load::default(),
             action: Action::default(),
             new_task: String::new(),
+            submitted_task: None,
+            toggled_task: None,
+            completing_task: None,
             show_done: false,
             block: None,
             task: None,
@@ -234,16 +249,10 @@ fn short_day(key: &str) -> String {
 
 impl Planning {
     fn reload(&mut self, ctx: &egui::Context, client: &Client) {
-        let c = client.clone();
-        self.tasks
-            .start(api::spawn(ctx, move || c.get("/api/tasks")));
-        let c = client.clone();
-        self.goals
-            .start(api::spawn(ctx, move || c.get("/api/goals")));
+        self.tasks.cached(ctx, client, "/api/tasks");
+        self.goals.cached(ctx, client, "/api/goals");
         self.reload_day(ctx, client);
-        let c = client.clone();
-        self.subs
-            .start(api::spawn(ctx, move || c.get("/api/calendars")));
+        self.subs.cached(ctx, client, "/api/calendars");
     }
 
     /// The days on screen, [first, last + 1).
@@ -267,14 +276,10 @@ impl Planning {
         let from = midnight(first).to_rfc3339();
         let to = midnight(end).to_rfc3339();
         let range = format!("from={}&to={}", api::encode(&from), api::encode(&to));
-        let (c, r) = (client.clone(), range.clone());
-        self.blocks.start(api::spawn(ctx, move || {
-            c.get(&format!("/api/timeblocks?{r}"))
-        }));
-        let c = client.clone();
-        self.events.start(api::spawn(ctx, move || {
-            c.get(&format!("/api/calendars/events?{range}"))
-        }));
+        self.blocks
+            .cached(ctx, client, &format!("/api/timeblocks?{range}"));
+        self.events
+            .cached(ctx, client, &format!("/api/calendars/events?{range}"));
     }
 
     fn run(
@@ -287,22 +292,17 @@ impl Planning {
         self.action.start(api::spawn(ctx, move || work(&c)));
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, env: &mut Env) {
-        let ctx = ui.ctx().clone();
-        let client = env.client.clone();
-        if !self.started {
+    fn start(&mut self, ctx: &egui::Context, client: &Client) {
+        let frame = ctx.cumulative_frame_nr();
+        let returned = self.last_frame > 0 && frame > self.last_frame + 1;
+        self.last_frame = frame;
+        if !self.started || returned {
             self.started = true;
-            // Development: HELIX_VIEW opens a view (for screenshots).
-            self.view = match std::env::var("HELIX_VIEW").as_deref() {
-                Ok("tasks") => View::Tasks,
-                Ok("week") => View::Week,
-                Ok("month") => View::Month,
-                Ok("goals") => View::Goals,
-                Ok("calendars") => View::Calendars,
-                _ => self.view,
-            };
-            self.reload(&ctx, &client);
+            self.reload(ctx, client);
         }
+    }
+
+    fn poll(&mut self, ctx: &egui::Context, client: &Client, env: &mut Env) {
         for changed in [
             self.tasks.poll(),
             self.goals.poll(),
@@ -314,11 +314,42 @@ impl Planning {
             let _ = changed;
         }
         if let Some(result) = self.action.poll() {
-            if let Err(e) = result {
-                env.toast(&ctx, e.message(), None);
+            let submitted = self.submitted_task.take();
+            let toggled = self.toggled_task.take();
+            match result {
+                Err(e) => env.toast(ctx, e.message(), None),
+                Ok(_) => {
+                    if submitted.as_deref() == Some(self.new_task.trim()) {
+                        self.new_task.clear();
+                    }
+                    if let Some((id, true)) = toggled {
+                        if crate::motion::enabled() {
+                            let now = ctx.input(|i| i.time);
+                            self.completing_task = Some((id, now + 0.25));
+                            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+                        }
+                        env.toast(ctx, tr("Tâche terminée", "Task completed").into(), None);
+                    }
+                }
             }
-            self.reload(&ctx, &client);
+            self.reload(ctx, client);
         }
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui, env: &mut Env) {
+        let ctx = ui.ctx().clone();
+        let client = env.client.clone();
+        if !self.started {
+            // Development: HELIX_VIEW opens a view (for screenshots).
+            self.view = match std::env::var("HELIX_VIEW").as_deref() {
+                Ok("week") => View::Week,
+                Ok("month") => View::Month,
+                _ => self.view,
+            };
+            self.calendars_open = std::env::var("HELIX_VIEW").as_deref() == Ok("calendars");
+        }
+        self.start(&ctx, &client);
+        self.poll(&ctx, &client, env);
 
         crate::brand::section_hero(
             ui,
@@ -335,12 +366,14 @@ impl Planning {
                     (View::Day, tr("Jour", "Day")),
                     (View::Week, tr("Semaine", "Week")),
                     (View::Month, tr("Mois", "Month")),
-                    (View::Tasks, tr("Tâches", "Tasks")),
-                    (View::Goals, tr("Objectifs", "Goals")),
-                    (View::Calendars, tr("Agendas", "Calendars")),
                 ],
             );
-            if self.tasks.loading() || self.blocks.loading() {
+            if theme::icon_button(ui, Icon::CalendarSync, tr("Agendas", "Calendars")).clicked() {
+                self.calendars_open = true;
+            }
+            if (self.tasks.loading() && self.tasks.data.is_none())
+                || (self.blocks.loading() && self.blocks.data.is_none())
+            {
                 ui.spinner();
             }
         });
@@ -349,18 +382,60 @@ impl Planning {
             self.reload_day(&ctx, &client);
         }
         ui.add_space(10.0);
-        for e in [&self.tasks.error, &self.goals.error, &self.blocks.error] {
+        for e in [&self.tasks.error, &self.blocks.error] {
             ui::error(ui, e);
         }
         match self.view {
             View::Day => self.day_view(ui, &client),
             View::Week => self.week_view(ui, &client),
             View::Month => self.month_view(ui, &client),
-            View::Tasks => self.task_view(ui, &client),
-            View::Goals => self.goal_view(ui),
-            View::Calendars => self.calendars(ui, &client),
         }
         self.block_dialog(&ctx, &client);
+        self.calendar_dialog(&ctx, &client);
+    }
+
+    /// Tasks and goals have their own top-level section, sharing the Planning data and forms.
+    pub fn show_tasks(&mut self, ui: &mut egui::Ui, env: &mut Env) {
+        let ctx = ui.ctx().clone();
+        let client = env.client.clone();
+        if !self.started {
+            self.work_view = match std::env::var("HELIX_VIEW").as_deref() {
+                Ok("goals") => WorkView::Goals,
+                _ => WorkView::Tasks,
+            };
+        }
+        self.start(&ctx, &client);
+        self.poll(&ctx, &client, env);
+
+        crate::brand::section_hero(
+            ui,
+            tr("Tâches", "Tasks"),
+            tr("Vos projets,", "Your projects,"),
+            tr("pas à pas.", "step by step."),
+        );
+        ui.horizontal(|ui| {
+            ui::segmented(
+                ui,
+                &mut self.work_view,
+                &[
+                    (WorkView::Tasks, tr("Tâches", "Tasks")),
+                    (WorkView::Goals, tr("Objectifs", "Goals")),
+                ],
+            );
+            if (self.tasks.loading() && self.tasks.data.is_none())
+                || (self.goals.loading() && self.goals.data.is_none())
+            {
+                ui.spinner();
+            }
+        });
+        ui.add_space(10.0);
+        for e in [&self.tasks.error, &self.goals.error] {
+            ui::error(ui, e);
+        }
+        match self.work_view {
+            WorkView::Tasks => self.task_view(ui, &client),
+            WorkView::Goals => self.goal_view(ui),
+        }
         self.task_dialog(&ctx, &client);
         self.goal_dialog(&ctx, &client);
     }
@@ -991,22 +1066,39 @@ impl Planning {
 
     fn task_view(&mut self, ui: &mut egui::Ui, client: &Client) {
         let ctx = ui.ctx().clone();
-        let r = ui::field(
-            ui,
-            "",
-            &mut self.new_task,
-            tr("Ajouter une tâche, puis Entrée", "Add a task, then Enter"),
-        );
-        if r.lost_focus()
-            && ui.input(|i| i.key_pressed(egui::Key::Enter))
-            && !self.new_task.trim().is_empty()
+        let ready = !self.action.busy() && !self.new_task.trim().is_empty();
+        ui.horizontal(|ui| {
+            let width = (ui.available_width().min(760.0) - 110.0).max(60.0);
+            let input = ui.add(
+                egui::TextEdit::singleline(&mut self.new_task)
+                    .hint_text(tr("Ajouter une tâche", "Add a task"))
+                    .desired_width(width)
+                    .char_limit(300)
+                    .margin(vec2(10.0, 8.0)),
+            );
+            let submit = ui
+                .add_enabled_ui(ready, |ui| theme::primary_button(ui, tr("Ajouter", "Add")))
+                .inner
+                .clicked()
+                || (input.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+            if submit && ready {
+                let title = self.new_task.trim().to_owned();
+                self.submitted_task = Some(title.clone());
+                self.run(&ctx, client, move |c| {
+                    c.post("/api/tasks", &json!({ "title": title }))
+                });
+                input.request_focus();
+            }
+        });
+        let now = ctx.input(|i| i.time);
+        if self
+            .completing_task
+            .as_ref()
+            .is_some_and(|(_, until)| now >= *until)
         {
-            let title = std::mem::take(&mut self.new_task);
-            self.run(&ctx, client, move |c| {
-                c.post("/api/tasks", &json!({ "title": title.trim() }))
-            });
-            r.request_focus();
+            self.completing_task = None;
         }
+        let completing = self.completing_task.as_ref().map(|(id, _)| id.clone());
         ui.add_space(8.0);
         let tasks = self.tasks.data.clone().unwrap_or_default();
         let goals = self.goals.data.clone().unwrap_or_default();
@@ -1031,19 +1123,26 @@ impl Planning {
                     let list: Vec<&Task> = tasks
                         .iter()
                         .filter(|t| {
-                            rules::task_section(t.done, t.due.as_deref(), &today) == section
+                            rules::task_section(
+                                t.done && completing.as_ref() != Some(&t.id),
+                                t.due.as_deref(),
+                                &today,
+                            ) == section
                         })
                         .collect();
                     if list.is_empty() {
                         continue;
                     }
                     ui.add_space(8.0);
-                    ui.label(theme::eyebrow(label));
+                    ui.label(theme::eyebrow(format!("{label} · {}", list.len())));
                     for t in list {
                         self.task_row(ui, client, t, &goals, section == Section::Late);
                     }
                 }
-                let done: Vec<&Task> = tasks.iter().filter(|t| t.done).collect();
+                let done: Vec<&Task> = tasks
+                    .iter()
+                    .filter(|t| t.done && completing.as_ref() != Some(&t.id))
+                    .collect();
                 if !done.is_empty() {
                     ui.add_space(12.0);
                     let label = if self.show_done {
@@ -1075,19 +1174,63 @@ impl Planning {
     ) {
         let ctx = ui.ctx().clone();
         let c = pal();
-        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
+        let checked = self
+            .completing_task
+            .as_ref()
+            .is_some_and(|(id, _)| id == &t.id)
+            || t.done;
+        let goal = goals
+            .iter()
+            .find(|g| Some(&g.id) == t.goal_id.as_ref())
+            .map(|g| g.title.as_str());
+        let details = [t.due.as_deref().map(short_day), goal.map(str::to_owned)]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let height = if details.is_empty() { 44.0 } else { 54.0 };
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+        let id = ui.scope_id().with(&t.id);
+        let check_area = Rect::from_min_max(rect.min, pos2(rect.left() + 44.0, rect.bottom()));
+        let checkbox = ui.interact(check_area, id.with("check"), Sense::click());
+        checkbox.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::CheckBox, !self.action.busy(), checked, &t.title)
+        });
+        let edit = ui.interact(
+            Rect::from_min_max(pos2(check_area.right(), rect.top()), rect.max),
+            id.with("edit"),
+            Sense::click(),
+        );
+        edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &t.title));
         let p = ui.painter_at(rect);
+        let pop = crate::motion::fade(&ctx, id.with("tick"), checked, 0.18);
+        let radius = 9.0 * (1.0 + 0.23 * (1.0 - (2.0 * pop - 1.0).abs()));
         p.rect_filled(
             rect,
             CornerRadius::same(10),
-            if resp.hovered() { c.fill_hover } else { c.fill },
+            if checkbox.hovered()
+                || edit.hovered()
+                || self
+                    .completing_task
+                    .as_ref()
+                    .is_some_and(|(id, _)| id == &t.id)
+            {
+                c.fill_hover
+            } else {
+                c.fill
+            },
         );
+        if checkbox.has_focus() || edit.has_focus() {
+            p.rect_stroke(
+                rect,
+                CornerRadius::same(10),
+                Stroke::new(1.0, c.ring),
+                egui::StrokeKind::Inside,
+            );
+        }
         let check =
             Rect::from_center_size(pos2(rect.left() + 22.0, rect.center().y), vec2(20.0, 20.0));
-        // The box pops when ticked.
-        let pop = crate::motion::fade(&ctx, egui::Id::unique(("tick", &t.id)), t.done, 0.15);
-        let radius = 9.0 * (1.0 + 0.15 * (1.0 - (2.0 * pop - 1.0).abs()));
-        if t.done {
+        if checked {
             p.circle_filled(check.center(), radius, c.accent);
             p.text(
                 check.center(),
@@ -1099,53 +1242,75 @@ impl Planning {
         } else {
             p.circle_stroke(check.center(), radius, Stroke::new(1.5, c.muted));
         }
-        let goal = goals
-            .iter()
-            .find(|g| Some(&g.id) == t.goal_id.as_ref())
-            .map(|g| g.title.clone());
-        let details = [t.due.as_deref().map(short_day), goal]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(" · ");
-        let title_color = if t.done { c.muted } else { c.text };
-        p.text(
-            pos2(rect.left() + 44.0, rect.center().y),
-            egui::Align2::LEFT_CENTER,
+        let text_left = rect.left() + 44.0;
+        let text_width = (rect.right() - text_left - 10.0).max(0.0);
+        let draw_line = |text: &str, font: egui::FontId, color, y, strike| {
+            let mut job = egui::text::LayoutJob::single_section(
+                text.to_owned(),
+                egui::TextFormat {
+                    font_id: font,
+                    color,
+                    strikethrough: if strike {
+                        Stroke::new(1.0, color)
+                    } else {
+                        Stroke::NONE
+                    },
+                    ..Default::default()
+                },
+            );
+            job.wrap = egui::text::TextWrapping {
+                max_width: text_width,
+                max_rows: 1,
+                break_anywhere: true,
+                ..Default::default()
+            };
+            let galley = p.layout_job(job);
+            p.galley(pos2(text_left, y - galley.size().y / 2.0), galley, color);
+        };
+        draw_line(
             &t.title,
             egui::FontId::new(14.0, theme::medium()),
-            title_color,
+            if checked { c.muted } else { c.text },
+            if details.is_empty() {
+                rect.center().y
+            } else {
+                rect.top() + 17.0
+            },
+            checked,
         );
         if !details.is_empty() {
-            p.text(
-                pos2(rect.right() - 12.0, rect.center().y),
-                egui::Align2::RIGHT_CENTER,
-                details,
+            draw_line(
+                &details,
                 egui::FontId::proportional(12.0),
-                if late { c.error } else { c.muted },
+                if late && !checked { c.error } else { c.muted },
+                rect.top() + 36.0,
+                false,
             );
         }
         ui.add_space(4.0);
-        if resp.clicked() {
-            let on_box = resp
-                .interact_pointer_pos()
-                .is_some_and(|pos| pos.x < rect.left() + 40.0);
-            if on_box {
-                let (id, done) = (t.id.clone(), !t.done);
-                self.run(&ctx, client, move |c| {
-                    c.patch(&format!("/api/tasks/{id}"), &json!({ "done": done }))
-                });
-            } else {
-                self.task = Some(TaskForm {
-                    task: t.clone(),
-                    title: t.title.clone(),
-                    due: t
-                        .due
-                        .as_deref()
-                        .and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()),
-                    goal: t.goal_id.clone(),
-                });
-            }
+        if checkbox.clicked()
+            && !self.action.busy()
+            && self
+                .completing_task
+                .as_ref()
+                .is_none_or(|(id, _)| id != &t.id)
+        {
+            let (id, done) = (t.id.clone(), !t.done);
+            self.toggled_task = Some((id.clone(), done));
+            self.run(&ctx, client, move |c| {
+                c.patch(&format!("/api/tasks/{id}"), &json!({ "done": done }))
+            });
+        }
+        if edit.clicked() {
+            self.task = Some(TaskForm {
+                task: t.clone(),
+                title: t.title.clone(),
+                due: t
+                    .due
+                    .as_deref()
+                    .and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()),
+                goal: t.goal_id.clone(),
+            });
         }
     }
 
@@ -1494,6 +1659,18 @@ impl Planning {
     }
 
     // ── Calendars ───────────────────────────────────────────────────────────
+
+    fn calendar_dialog(&mut self, ctx: &egui::Context, client: &Client) {
+        if !self.calendars_open {
+            return;
+        }
+        let mut open = true;
+        egui::Window::new(tr("Agendas", "Calendars"))
+            .open(&mut open)
+            .default_size(vec2(760.0, 620.0))
+            .show(ctx, |ui| self.calendars(ui, client));
+        self.calendars_open = open;
+    }
 
     fn calendars(&mut self, ui: &mut egui::Ui, client: &Client) {
         let ctx = ui.ctx().clone();

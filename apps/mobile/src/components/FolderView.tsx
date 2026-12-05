@@ -3,32 +3,49 @@
  * recent notes of every folder. As a list (swipe a note to edit or delete it) or a grid.
  */
 import type { Folder, FolderContent, Note, NoteSummary, TrashedNote } from '@helix-study/shared';
-import { router, Stack, useFocusEffect } from 'expo-router';
-import { Clock, Ellipsis, FolderPlus, LayoutGrid, List, NotebookPen, Plus, Trash } from 'lucide-react-native';
-import { useCallback, useState } from 'react';
+import { router, Stack } from 'expo-router';
+import { ChevronDown, ChevronRight, Clock, Ellipsis, Folder as FolderIcon, FolderPlus, LayoutGrid, List, NotebookPen, Plus, Trash } from 'lucide-react-native';
+import { useCallback, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Alert, RefreshControl, View } from 'react-native';
-import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
-import { errorText, useApp } from '../lib/app';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
+import { errorText, useApp, useExpandedFolders } from '../lib/app';
 import { useColumns, useWide } from '../lib/layout';
 import { usePref } from '../lib/prefs';
+import { useCachedApi } from '../lib/useCachedApi';
 import { space } from '../lib/theme';
 import { SectionHero } from './brand';
 import { NoteActionsSheet } from './notes/NoteActionsSheet';
-import { FolderItem, NoteCard, NoteRow } from './notes/NoteItems';
+import { NoteCard, NoteRow } from './notes/NoteItems';
 import { Prompt, type PromptRequest } from './Prompt';
 import { Toast, type ToastMessage } from './Toast';
 import { Empty, ErrorText, IconButton, ListRow, Segmented } from './ui';
 
-type Item = { kind: 'folder'; folder: Folder } | { kind: 'note'; note: NoteSummary } | { kind: 'gap'; key: string };
+function FolderDrag({ children, onStart, onMove, onDrop, onFinish }: {
+  children: ReactNode;
+  onStart: () => void;
+  onMove: (x: number, y: number) => void;
+  onDrop: (x: number, y: number) => void;
+  onFinish: () => void;
+}) {
+  const gesture = Gesture.Pan().activateAfterLongPress(350).runOnJS(true)
+    .onStart(onStart)
+    .onUpdate(({ absoluteX, absoluteY }) => onMove(absoluteX, absoluteY))
+    .onEnd(({ absoluteX, absoluteY }) => onDrop(absoluteX, absoluteY))
+    .onFinalize(onFinish);
+  return <GestureDetector gesture={gesture}>{children}</GestureDetector>;
+}
 
 export function FolderView({ folderId }: { folderId: string | null }) {
-  const { api, t, colors } = useApp();
+  const { api, t, colors, lang, motion } = useApp();
+  const { expanded, setExpanded } = useExpandedFolders();
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [hover, setHover] = useState<{ id: string | null } | null>(null);
+  const dropRows = useRef(new Map<string | null, ComponentRef<typeof View>>());
+  const targets = useRef(new Map<string | null, { x: number; y: number; width: number; height: number }>());
   const wide = useWide();
   const [view, setView] = usePref<'list' | 'grid'>('notes.view', 'list');
   const [mode, setMode] = useState<'folders' | 'recent'>('folders');
-  const [content, setContent] = useState<FolderContent | null>(null);
-  const [recent, setRecent] = useState<NoteSummary[] | null>(null);
-  const [trashed, setTrashed] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [prompt, setPrompt] = useState<PromptRequest | null>(null);
@@ -39,28 +56,23 @@ export function FolderView({ folderId }: { folderId: string | null }) {
   const grid = view === 'grid';
   // Cards of at least 170 px; the side menu of wide screens takes 256.
   const columns = useColumns(170, 4, (wide ? 256 : 0) + space(8));
+  const { data: content, reload: reloadContent, error: contentError } = useCachedApi<FolderContent>(`/api/folders/${folderId ?? 'root'}`);
+  const { data: recent, reload: reloadRecent, error: recentError } = useCachedApi<NoteSummary[]>(root ? '/api/notes/recent' : null);
+  const { data: trash, reload: reloadTrash, error: trashError } = useCachedApi<TrashedNote[]>(root ? '/api/trash' : null);
+  const { data: tree, reload: reloadTree, error: treeError } = useCachedApi<Folder[]>('/api/folders');
+  const trashed = trash?.length ?? 0;
+  const hideToast = useCallback(() => setToast(null), [setToast]);
 
   const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [c, r, bin] = await Promise.all([
-        api<FolderContent>(`/api/folders/${folderId ?? 'root'}`),
-        root ? api<NoteSummary[]>('/api/notes/recent') : Promise.resolve(null),
-        root ? api<TrashedNote[]>('/api/trash') : Promise.resolve(null),
-      ]);
-      setContent(c);
-      setRecent(r);
-      if (bin) setTrashed(bin.length);
-      setError('');
-    } catch (e) {
-      setError(errorText(e, t));
-    } finally {
-      setLoading(false);
-    }
-  }, [api, folderId, root, t]);
+    setError('');
+    await Promise.all([reloadContent(), reloadRecent(), reloadTrash(), reloadTree()]);
+  }, [reloadContent, reloadRecent, reloadTrash, reloadTree]);
 
-  // Reload each time the screen shows, so a note edited or deleted elsewhere is up to date.
-  useFocusEffect(useCallback(() => void load(), [load]));
+  const refresh = async () => {
+    setLoading(true);
+    await load();
+    setLoading(false);
+  };
 
   const act = async (task: () => Promise<unknown>) => {
     try {
@@ -82,10 +94,12 @@ export function FolderView({ folderId }: { folderId: string | null }) {
 
   const trashNote = (note: NoteSummary) => {
     setEditing(null);
-    act(() => api(`/api/notes/${note.id}`, 'DELETE'));
-    setToast({
-      text: t.movedToTrash,
-      action: { label: t.undo, run: () => act(() => api(`/api/notes/${note.id}/restore`, 'POST', {})) },
+    act(async () => {
+      await api(`/api/notes/${note.id}`, 'DELETE');
+      setToast({
+        text: t.movedToTrash,
+        action: { label: t.undo, run: () => act(() => api(`/api/notes/${note.id}/restore`, 'POST', {})) },
+      });
     });
   };
 
@@ -120,32 +134,56 @@ export function FolderView({ folderId }: { folderId: string | null }) {
       { text: t.cancel, style: 'cancel' },
     ]);
 
-  const folderItems = showRecent ? [] : (content?.folders ?? []).map((folder) => ({ kind: 'folder' as const, folder }));
-  // In the grid, empty cells end the folders' last row, so notes start on a row of their own.
-  const gaps = grid && folderItems.length % columns ? columns - (folderItems.length % columns) : 0;
-  const items: Item[] = [
-    ...folderItems,
-    ...Array.from({ length: gaps }, (_, i) => ({ kind: 'gap' as const, key: `gap${i}` })),
-    ...((showRecent ? recent : content?.notes) ?? []).map((note) => ({ kind: 'note' as const, note })),
-  ];
-  const loaded = showRecent ? recent !== null : content !== null;
+  const folders = tree ?? content?.folders ?? [];
+  const visible: { folder: Folder; depth: number }[] = [];
+  const visit = (parent: string | null, depth: number) => {
+    for (const folder of folders) {
+      if (folder.parentId !== parent) continue;
+      visible.push({ folder, depth });
+      if (expanded.has(folder.id)) visit(folder.id, depth + 1);
+    }
+  };
+  visit(folderId, 0);
 
-  const render = ({ item }: { item: Item }) =>
-    item.kind === 'gap' ? (
-      <View style={{ flex: 1 / columns }} />
-    ) : (
-    <Animated.View entering={FadeIn.duration(200)} layout={LinearTransition.duration(200)} style={{ flex: grid ? 1 / columns : undefined, padding: grid ? space(1) : 0 }}>
-      {item.kind === 'folder' ? (
-        <FolderItem folder={item.folder} grid={grid} onOpen={() => router.push(`/notes/${item.folder.id}`)} onEdit={() => folderMenu(item.folder, false)} />
-      ) : grid ? (
-        <NoteCard note={item.note} onOpen={() => router.push(`/note/${item.note.id}`)} onEdit={() => setEditing(item.note)} />
+  const beginDrag = (id: string) => {
+    setDragging(id);
+    targets.current = new Map();
+    const current = targets.current;
+    for (const [target, row] of dropRows.current) {
+      row.measureInWindow((x, y, width, height) => current.set(target, { x, y, width, height }));
+    }
+  };
+
+  const targetAt = (source: string, x: number, y: number) => {
+    for (const [id, row] of targets.current) {
+      if (x >= row.x && x <= row.x + row.width && y >= row.y && y <= row.y + row.height && id !== source) {
+        return { id };
+      }
+    }
+    return null;
+  };
+
+  const drop = (source: string, x: number, y: number) => {
+    const target = targetAt(source, x, y);
+    if (!target || folders.find((folder) => folder.id === source)?.parentId === target.id) return;
+    act(async () => {
+      await api(`/api/folders/${source}`, 'PATCH', { parentId: target.id });
+      if (target.id) setExpanded((prev) => new Set([...prev, target.id!]));
+    });
+  };
+  const registerRow = (id: string | null, node: ComponentRef<typeof View> | null) => {
+    if (node) dropRows.current.set(id, node);
+    else dropRows.current.delete(id);
+  };
+
+  const items = (showRecent ? recent : content?.notes) ?? [];
+  const loaded = showRecent ? recent !== null : content !== null;
+  const render = ({ item: note }: { item: NoteSummary }) => (
+    <Animated.View entering={motion ? FadeIn.duration(200) : undefined} style={{ flex: grid ? 1 / columns : undefined, padding: grid ? space(2) : 0 }}>
+      {grid ? (
+        <NoteCard note={note} onOpen={() => router.push(`/note/${note.id}`)} onEdit={() => setEditing(note)} />
       ) : (
-        <NoteRow
-          note={item.note}
-          onOpen={() => router.push(`/note/${item.note.id}`)}
-          onEdit={() => setEditing(item.note)}
-          onDelete={() => trashNote(item.note)}
-        />
+        <NoteRow note={note} onOpen={() => router.push(`/note/${note.id}`)} onEdit={() => setEditing(note)} onDelete={() => trashNote(note)} />
       )}
     </Animated.View>
   );
@@ -171,12 +209,13 @@ export function FolderView({ folderId }: { folderId: string | null }) {
         key={grid ? `grid-${columns}` : 'list'}
         data={items}
         numColumns={grid ? columns : 1}
-        keyExtractor={(item) => (item.kind === 'folder' ? item.folder.id : item.kind === 'note' ? item.note.id : item.key)}
-        columnWrapperStyle={grid ? { alignItems: 'flex-start' } : undefined}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={colors.accent} />}
-        contentContainerStyle={{ padding: space(grid ? 3 : 4), gap: space(1), paddingBottom: space(24) }}
+        keyExtractor={(item) => item.id}
+        scrollEnabled={dragging === null}
+        columnWrapperStyle={grid && columns > 1 ? { alignItems: 'stretch' } : undefined}
+        refreshControl={<RefreshControl refreshing={loading} onRefresh={refresh} tintColor={colors.accent} />}
+        contentContainerStyle={{ padding: space(grid ? 2 : 4), gap: grid ? 0 : space(1), paddingBottom: space(24) }}
         ListHeaderComponent={
-          <View style={{ gap: space(3), paddingBottom: space(2), paddingHorizontal: grid ? space(1) : 0 }}>
+          <View style={{ gap: space(3), paddingBottom: space(2), paddingHorizontal: grid ? space(2) : 0 }}>
             {root && <SectionHero eyebrow={t.heroNotes[0]} lead={t.heroNotes[1]} accent={t.heroNotes[2]} />}
             {root && (
               <Segmented
@@ -188,7 +227,53 @@ export function FolderView({ folderId }: { folderId: string | null }) {
                 ]}
               />
             )}
-            <ErrorText>{error}</ErrorText>
+            {!showRecent && visible.length > 0 && (
+              <View style={{ gap: space(1) }}>
+                <View ref={(node) => registerRow(null, node)} collapsable={false} style={{ backgroundColor: hover?.id === null ? colors.fillHover : undefined }}>
+                  <ListRow icon={FolderIcon} title={root ? t.showFolders : lang === 'fr' ? 'Racine' : 'Root'}
+                    onPress={root ? undefined : () => router.navigate('/notes')} />
+                </View>
+                {visible.map(({ folder, depth }) => {
+                  const open = expanded.has(folder.id);
+                  const children = folders.some((child) => child.parentId === folder.id);
+                  return (
+                    <Animated.View key={folder.id} layout={motion ? LinearTransition.duration(180) : undefined}
+                      entering={motion ? FadeIn.duration(180) : undefined}
+                      exiting={motion ? FadeOut.duration(120) : undefined}
+                      style={{ marginLeft: Math.min(depth, 8) * space(3), opacity: dragging === folder.id ? 0.55 : 1, backgroundColor: hover?.id === folder.id ? colors.fillHover : undefined }}>
+                      <FolderDrag
+                        onStart={() => beginDrag(folder.id)}
+                        onMove={(x, y) => {
+                          const target = targetAt(folder.id, x, y);
+                          setHover((prev) => prev?.id === target?.id ? prev : target);
+                        }}
+                        onDrop={(x, y) => drop(folder.id, x, y)}
+                        onFinish={() => {
+                          setDragging(null);
+                          setHover(null);
+                        }}
+                      >
+                        <View ref={(node) => registerRow(folder.id, node)} collapsable={false} style={{ flexDirection: 'row', alignItems: 'center' }}>
+                          {children && <IconButton icon={open ? ChevronDown : ChevronRight}
+                            label={open ? (lang === 'fr' ? 'Replier' : 'Collapse') : (lang === 'fr' ? 'Déplier' : 'Expand')}
+                            onPress={() => setExpanded((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(folder.id)) next.delete(folder.id);
+                              else next.add(folder.id);
+                              return next;
+                            })} />}
+                          <View style={{ flex: 1 }}>
+                            <ListRow icon={FolderIcon} title={folder.name} onPress={() => router.push(`/notes/${folder.id}`)} />
+                          </View>
+                          <IconButton icon={Ellipsis} label={t.folderActions} onPress={() => folderMenu(folder, false)} />
+                        </View>
+                      </FolderDrag>
+                    </Animated.View>
+                  );
+                })}
+              </View>
+            )}
+            <ErrorText>{error || contentError || recentError || trashError || treeError}</ErrorText>
           </View>
         }
         ListEmptyComponent={
@@ -196,7 +281,7 @@ export function FolderView({ folderId }: { folderId: string | null }) {
         }
         ListFooterComponent={
           root && !showRecent ? (
-            <View style={{ paddingTop: space(4), paddingHorizontal: grid ? space(1) : 0 }}>
+            <View style={{ paddingTop: space(4), paddingHorizontal: grid ? space(2) : 0 }}>
               <ListRow icon={Trash} title={t.trashCount(trashed)} onPress={() => router.push('/trash')} />
             </View>
           ) : undefined
@@ -213,7 +298,7 @@ export function FolderView({ folderId }: { folderId: string | null }) {
         }}
       />
       <Prompt request={prompt} onClose={() => setPrompt(null)} />
-      <Toast message={toast} onHide={useCallback(() => setToast(null), [])} />
+      <Toast message={toast} onHide={hideToast} />
     </View>
   );
 }

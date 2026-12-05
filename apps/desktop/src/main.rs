@@ -6,6 +6,7 @@ mod admin;
 mod api;
 mod app;
 mod brand;
+mod cache;
 mod devscript;
 mod drawing;
 mod editor;

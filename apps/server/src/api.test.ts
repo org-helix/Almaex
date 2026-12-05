@@ -78,10 +78,22 @@ describe('folders and notes', () => {
     expect(inSub.data.folder?.name).toBe('TD');
     expect(inSub.data.notes.map((n) => n.title)).toEqual(['TD 1']);
 
-    const blocks = [{ id: 'a', type: 'todo', text: 'Exercice 1', checked: true }];
+    const move = (id: string, parentId: string | null) =>
+      call(folder.PATCH, { token, params: { id }, body: { parentId } });
+    expect((await move(course.data.id, sub.data.id)).status).toBe(400);
+    expect((await move(course.data.id, course.data.id)).status).toBe(400);
+    expect((await move(sub.data.id, null)).data).toMatchObject({ parentId: null });
+    expect((await move(sub.data.id, course.data.id)).data).toMatchObject({ parentId: course.data.id });
+    expect((await call<FolderContent>(folder.GET, { token, params: { id: sub.data.id } })).data.notes[0]?.id)
+      .toBe(created.data.id);
+
+    const blocks = [{ id: 'a', type: 'todo', text: 'Exercice 1', checked: true, depth: 2 }];
     const id = created.data.id;
     const patched = await call<Note>(note.PATCH, { token, params: { id }, body: { blocks } });
     expect(patched.data.blocks).toEqual(blocks);
+    expect((await call<Note>(note.GET, { token, params: { id } })).data.blocks).toEqual(blocks);
+    expect((await call(note.PATCH, { token, params: { id }, body: { blocks: [{ ...blocks[0], depth: -1 }] } })).status).toBe(400);
+    expect((await call(note.PATCH, { token, params: { id }, body: { blocks: [{ ...blocks[0], depth: 1.5 }] } })).status).toBe(400);
     expect((await call<Note>(note.GET, { token, params: { id } })).data.title).toBe('TD 1');
 
     // Deleting a folder deletes what is inside it.

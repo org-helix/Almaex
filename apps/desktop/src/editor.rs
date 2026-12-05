@@ -2,25 +2,28 @@
 //! their Markdown signs show only on the line being edited (dimmed there). List markers stay,
 //! dimmed; `- [ ]` boxes tick with a click or Ctrl+Enter. Ctrl+B, I, E, K, Shift+S and 0–3
 //! format the selection or the line (also in the right-click menu).
-//! Drawings and images split the note into segments: text, a drawing, text…
+//! Code blocks, drawings and images split the note into independently editable segments.
 //! Saving turns the text back into the blocks the mobile app edits (rules.rs).
 
 use crate::api::Client;
+use crate::app::NoteFont;
 use crate::drawing;
 use crate::i18n::tr;
 use crate::media;
-use crate::model::Block;
+use crate::model::{Block, ImageLayout};
 use crate::rules;
 use crate::theme::{self, pal};
 use eframe::egui::{self, Color32, FontFamily, FontId, TextFormat, text::LayoutJob, vec2};
+use lucide_icons::Icon;
 
 #[derive(PartialEq)]
 pub enum Segment {
     Text(String),
+    Code(String),
     /// The drawing's JSON, as stored in its block.
     Drawing(String),
     /// The image's attachment id.
-    Image(String),
+    Image(String, ImageLayout),
 }
 
 /// Text and drawings, from the note's blocks.
@@ -37,12 +40,18 @@ pub fn segments(blocks: &[Block]) -> Vec<Segment> {
         run.clear();
     };
     for b in blocks {
-        if b.kind == "drawing" {
+        if b.kind == "code" {
+            flush(&mut run, &mut out);
+            out.push(Segment::Code(b.text.clone()));
+        } else if b.kind == "drawing" {
             flush(&mut run, &mut out);
             out.push(Segment::Drawing(b.text.clone()));
         } else if b.kind == "image" {
             flush(&mut run, &mut out);
-            out.push(Segment::Image(b.text.clone()));
+            out.push(Segment::Image(
+                b.text.clone(),
+                b.image_layout.unwrap_or_default(),
+            ));
         } else {
             run.push(b.clone());
         }
@@ -57,10 +66,79 @@ pub fn blocks(segments: &[Segment]) -> Vec<Block> {
         .iter()
         .flat_map(|s| match s {
             Segment::Text(t) => rules::markdown_to_blocks(t),
+            Segment::Code(code) => vec![rules::block("code", code)],
             Segment::Drawing(json) => vec![rules::block("drawing", json)],
-            Segment::Image(id) => vec![rules::block("image", id)],
+            Segment::Image(id, layout) => {
+                let mut block = rules::block("image", id);
+                block.image_layout = (*layout != ImageLayout::default()).then_some(*layout);
+                vec![block]
+            }
         })
         .collect()
+}
+
+/// Split typed or pasted Markdown without reformatting the surrounding draft.
+fn split_code_fences(text: &str, caret: Option<usize>) -> Option<(Vec<Segment>, usize, usize)> {
+    let lines: Vec<_> = text.split('\n').collect();
+    let mut segments = Vec::new();
+    let mut start = 0;
+    let mut line = 0;
+    while line < lines.len() {
+        let fence = lines[line].trim();
+        if fence == "```helix-drawing" {
+            line += 1;
+            while line < lines.len() && lines[line].trim() != "```" {
+                line += 1;
+            }
+            line += 1;
+            continue;
+        }
+        if !fence.starts_with("```") || (line + 1 == lines.len() && fence != "```") {
+            line += 1;
+            continue;
+        }
+        segments.push(Segment::Text(lines[start..line].join("\n")));
+        let first = line + 1;
+        // A fence typed above existing text opens a fresh block, leaving the text below it.
+        if fence == "```"
+            && segments.len() == 1
+            && caret.is_some_and(|at| line_of(text, at) == line)
+        {
+            segments.push(Segment::Code(String::new()));
+            segments.push(Segment::Text(lines[first..].join("\n")));
+            return Some((segments, 1, 0));
+        }
+        line = first;
+        while line < lines.len() && lines[line].trim() != "```" {
+            line += 1;
+        }
+        let code = lines[first..line].join("\n");
+        let end = code.chars().count();
+        segments.push(Segment::Code(code));
+        if line == lines.len() {
+            let focus = segments.len() - 1;
+            segments.push(Segment::Text(String::new()));
+            return Some((segments, focus, end));
+        }
+        line += 1;
+        start = line;
+    }
+    if segments.is_empty() {
+        return None;
+    }
+    let tail = lines[start..].join("\n");
+    let end = tail.chars().count();
+    let focus = segments.len();
+    segments.push(Segment::Text(tail));
+    Some((segments, focus, end))
+}
+
+fn strip_closing_fence(text: &str) -> Option<&str> {
+    if !text.contains('\n') && text.trim() == "```" {
+        return Some("");
+    }
+    let (code, last) = text.rsplit_once('\n')?;
+    (last.trim() == "```").then_some(code)
 }
 
 /// What happened in the editor this frame.
@@ -70,6 +148,7 @@ pub struct Output {
     /// The title of the [[link]] clicked, to open that note.
     pub open: Option<String>,
     /// "Insert an image" was chosen in text segment n: an image goes after it.
+    pub pasted_image: Option<(usize, std::sync::Arc<egui::ColorImage>)>,
     pub add_image_after: Option<usize>,
     /// A [[link]] is being written at the caret: titles to suggest are wanted.
     pub linking: bool,
@@ -85,23 +164,62 @@ struct Suggest {
     shown: bool,
 }
 
+#[derive(Default)]
+pub struct Editor {
+    pub canvas: Option<drawing::Canvas>,
+    last_selection: Option<(usize, egui::text::CCursorRange)>,
+    toolbar_action: Option<Action>,
+}
+
+impl Editor {
+    pub fn toolbar(&mut self, ui: &mut egui::Ui) {
+        for group in MENU {
+            ui.separator();
+            for &(action, icon, label, keys) in group {
+                let tip = format!("{} ({keys})", label());
+                if theme::icon_button(ui, icon, &tip).clicked() {
+                    self.toolbar_action = Some(action);
+                }
+            }
+        }
+    }
+
+    pub fn reset_selection(&mut self) {
+        self.last_selection = None;
+    }
+}
+
 /// Draws the segments. `titles`: the notes a [[link]] can point to, offered as it is written.
 pub fn show(
     ui: &mut egui::Ui,
     segments: &mut Vec<Segment>,
-    canvas: &mut Option<drawing::Canvas>,
-    serif: bool,
+    editor: &mut Editor,
+    note_font: NoteFont,
     images: &mut media::Images,
     client: &Client,
     titles: &[&str],
 ) -> Output {
     apply_focus(ui);
     let mut changed = false;
+    if let Some(action) = editor.toolbar_action.take()
+        && let Some((i, range)) = editor.last_selection
+        && let Some(Segment::Text(text)) = segments.get_mut(i)
+    {
+        let id = ui.make_persistent_id(egui::IdSalt::new(("segment", i)));
+        let mut state = egui::text_edit::TextEditState::load(ui.ctx(), id).unwrap_or_default();
+        state.cursor.set_char_range(Some(range));
+        state.store(ui.ctx(), id);
+        changed |= apply(ui.ctx(), id, text, action);
+        ui.memory_mut(|m| m.request_focus(id));
+    }
     let mut linking = false;
     let mut open = None;
     let mut add_image_after = None;
+    let mut pasted_image = None;
     let mut remove = None;
     let mut add_drawing_after = None;
+    let mut split_code = None;
+    let mut leave_code = None;
     // A note without drawings gets room to write; text around drawings takes what it needs.
     let rows = if segments.len() == 1 { 12 } else { 1 };
     for (i, segment) in segments.iter_mut().enumerate() {
@@ -109,6 +227,16 @@ pub fn show(
             Segment::Text(text) => {
                 let id = ui.make_persistent_id(egui::IdSalt::new(("segment", i)));
                 let focused = ui.memory(|m| m.has_focus(id));
+                if focused
+                    && let Some(image) = ui.input(|input| {
+                        input.events.iter().find_map(|event| match event {
+                            egui::Event::PasteImage(image) => Some(image.clone()),
+                            _ => None,
+                        })
+                    })
+                {
+                    pasted_image = Some((i, image));
+                }
                 if focused && let Some(action) = shortcut(ui) {
                     changed |= apply(ui.ctx(), id, text, action);
                 }
@@ -140,7 +268,7 @@ pub fn show(
                                 sug.closed_at = Some(from);
                             }
                             if i.consume_key(Modifiers::NONE, Key::Enter)
-                                || i.consume_key(Modifiers::NONE, Key::Tab)
+                                || (!i.modifiers.shift && i.consume_key(Modifiers::NONE, Key::Tab))
                             {
                                 pick = Some(found[sug.selected.min(n - 1)]);
                             }
@@ -152,13 +280,36 @@ pub fn show(
                         }
                     }
                 }
+                if focused {
+                    use egui::{Key, Modifiers};
+                    let delta = ui.input_mut(|i| {
+                        if i.consume_key(Modifiers::SHIFT, Key::Tab) {
+                            Some(-1)
+                        } else if i.consume_key(Modifiers::NONE, Key::Tab) {
+                            Some(1)
+                        } else {
+                            None
+                        }
+                    });
+                    if let Some(delta) = delta {
+                        let at = selection(ui.ctx(), id)
+                            .map(|(a, _)| a)
+                            .unwrap_or_else(|| text.chars().count());
+                        let (next, caret) = indent_line(text, at, delta);
+                        if next != *text {
+                            *text = next;
+                            set_caret(ui.ctx(), id, caret);
+                            changed = true;
+                        }
+                    }
+                }
                 // The lines under the caret (or the selection) show their Markdown signs.
                 let active = focused
                     .then(|| selection(ui.ctx(), id))
                     .flatten()
                     .map(|(a, b)| (line_of(text, a), line_of(text, b)));
                 let mut layouter = |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap: f32| {
-                    let mut job = format_markdown(buf.as_str(), active, serif);
+                    let mut job = format_markdown(buf.as_str(), active, note_font);
                     job.wrap.max_width = wrap;
                     ui.fonts_mut(|f| f.layout_job(job))
                 };
@@ -170,7 +321,13 @@ pub fn show(
                     .hint_text(tr("Écrivez ici, en Markdown…", "Write here, in Markdown…"))
                     .layouter(&mut layouter)
                     .show(ui);
-                changed |= output.response.changed();
+                if output.response.changed() {
+                    changed = true;
+                    let caret = output.cursor_range.map(|range| range.primary.index.0);
+                    if let Some(split) = split_code_fences(text, caret) {
+                        split_code = Some((i, split));
+                    }
+                }
                 // The list of titles under the caret, filtered by what is typed. A click on it
                 // takes the focus from the text first: the list stays for that click.
                 let clicking =
@@ -256,7 +413,7 @@ pub fn show(
                 }
                 let mut menu_action = None;
                 output.response.context_menu(|ui| {
-                    for (action, label, keys) in MENU {
+                    for &(action, _, label, keys) in MENU.into_iter().flatten() {
                         if ui
                             .add(egui::Button::new(label()).shortcut_text(keys))
                             .clicked()
@@ -285,12 +442,57 @@ pub fn show(
                     changed |= apply(ui.ctx(), id, text, action);
                     ui.memory_mut(|m| m.request_focus(id));
                 }
+                if output.response.has_focus()
+                    && let Some(range) = egui::text_edit::TextEditState::load(ui.ctx(), id)
+                        .and_then(|state| state.cursor.char_range())
+                {
+                    editor.last_selection = Some((i, range));
+                }
+            }
+            Segment::Code(code) => {
+                let id = ui.make_persistent_id(egui::IdSalt::new(("segment", i)));
+                ui.add_space(6.0);
+                egui::Frame::new()
+                    .fill(pal().field)
+                    .stroke(egui::Stroke::new(1.0, pal().hairline))
+                    .corner_radius(10)
+                    .inner_margin(egui::Margin::same(12))
+                    .show(ui, |ui| {
+                        ui.label(theme::eyebrow("Code"));
+                        let response = ui.add(
+                            egui::TextEdit::multiline(code)
+                                .id(id)
+                                .font(FontId::monospace(14.0))
+                                .frame(egui::Frame::NONE)
+                                .desired_width(f32::INFINITY)
+                                .desired_rows(3)
+                                .lock_focus(true)
+                                .hint_text(tr("Écrivez votre code…", "Write your code…")),
+                        );
+                        if response.changed() {
+                            changed = true;
+                            if let Some(content) = strip_closing_fence(code) {
+                                code.truncate(content.len());
+                                leave_code = Some(i + 1);
+                            }
+                        }
+                        response.context_menu(|ui| {
+                            if ui
+                                .button(tr("Supprimer le bloc de code", "Delete code block"))
+                                .clicked()
+                            {
+                                remove = Some(i);
+                                ui.close();
+                            }
+                        });
+                    });
+                ui.add_space(6.0);
             }
             Segment::Drawing(json) => {
                 let d = drawing::parse(json);
                 let resp = drawing::preview(ui, &d);
                 if resp.clicked() {
-                    *canvas = Some(drawing::Canvas::open(i, d));
+                    editor.canvas = Some(drawing::Canvas::open(i, d));
                 }
                 resp.context_menu(|ui| {
                     if ui
@@ -302,8 +504,13 @@ pub fn show(
                     }
                 });
             }
-            Segment::Image(id) => {
-                images.show(ui, client, id).context_menu(|ui| {
+            Segment::Image(id, layout) => {
+                let before = *layout;
+                let response = ui
+                    .push_id((i, id.as_str()), |ui| images.show(ui, client, id, layout))
+                    .inner;
+                changed |= before != *layout;
+                response.context_menu(|ui| {
                     if ui
                         .button(tr("Supprimer l’image", "Delete the image"))
                         .clicked()
@@ -329,6 +536,7 @@ pub fn show(
     if let Some(i) = remove {
         segments.remove(i);
         merge_texts(segments);
+        editor.reset_selection();
         changed = true;
     }
     if let Some(i) = add_drawing_after {
@@ -338,13 +546,29 @@ pub fn show(
             Segment::Drawing(serde_json::to_string(&d).unwrap_or_default()),
         );
         segments.insert(i + 2, Segment::Text(String::new()));
-        *canvas = Some(drawing::Canvas::open(i + 1, d));
+        editor.canvas = Some(drawing::Canvas::open(i + 1, d));
+        editor.reset_selection();
         changed = true;
+    }
+    if let Some((i, (parts, target, caret))) = split_code {
+        segments.splice(i..=i, parts);
+        editor.reset_selection();
+        focus(ui, i + target, caret);
+        ui.ctx().request_repaint();
+    }
+    if let Some(i) = leave_code {
+        if !matches!(segments.get(i), Some(Segment::Text(_))) {
+            segments.insert(i, Segment::Text(String::new()));
+            editor.reset_selection();
+        }
+        focus(ui, i, 0);
+        ui.ctx().request_repaint();
     }
     Output {
         changed,
         open,
         add_image_after,
+        pasted_image,
         linking,
     }
 }
@@ -484,7 +708,7 @@ fn apply_focus(ui: &egui::Ui) {
 /// Image `id` after text segment `after`, with text to write in after it.
 pub fn insert_image(segments: &mut Vec<Segment>, after: usize, id: String) {
     let at = (after + 1).min(segments.len());
-    segments.insert(at, Segment::Image(id));
+    segments.insert(at, Segment::Image(id, ImageLayout::default()));
     segments.insert(at + 1, Segment::Text(String::new()));
     merge_texts(segments);
 }
@@ -521,6 +745,37 @@ fn line_at(text: &str, at: usize) -> (usize, usize) {
         .position(|&c| c == '\n')
         .map_or(chars.len(), |p| at + p);
     (start, end)
+}
+
+/// Tab nests the caret's list line by two spaces; Shift+Tab removes them. Plain text is unchanged.
+fn indent_line(text: &str, at: usize, delta: i32) -> (String, usize) {
+    let chars: Vec<char> = text.chars().collect();
+    let (start, end) = line_at(text, at);
+    let line: String = chars[start..end].iter().collect();
+    let indent = line.chars().take_while(|&c| c == ' ').count();
+    let body = &line[indent..];
+    let digits = body.bytes().take_while(u8::is_ascii_digit).count();
+    let numbered =
+        digits > 0 && (body[digits..].starts_with(". ") || body[digits..].starts_with(") "));
+    let list = ["- ", "* ", "+ "].iter().any(|p| body.starts_with(p)) || numbered;
+    if !list || (delta > 0 && indent >= 200) {
+        return (text.to_owned(), at);
+    }
+    let (new_line, caret) = if delta > 0 {
+        (format!("  {line}"), at + 2)
+    } else {
+        let removed = indent.min(2);
+        (
+            line[removed..].to_owned(),
+            at.saturating_sub(removed).max(start),
+        )
+    };
+    (
+        chars[..start].iter().collect::<String>()
+            + &new_line
+            + &chars[end..].iter().collect::<String>(),
+        caret,
+    )
 }
 
 const BOXES: [&str; 3] = ["- [ ] ", "- [x] ", "- [X] "];
@@ -564,24 +819,19 @@ fn toggle_box(text: &mut String, at: usize, make: bool) -> bool {
 
 /// The text as styled runs: every character stays, so the editor's cursor maps 1:1. Signs
 /// (`#`, `**`, `_`, `` ` ``, `~~`) outside the `active` lines (first, last) are laid out
-/// invisible and almost without width. `serif` sets the text in Source Serif.
-pub fn format_markdown(text: &str, active: Option<(usize, usize)>, serif: bool) -> LayoutJob {
+/// invisible and almost without width.
+pub fn format_markdown(
+    text: &str,
+    active: Option<(usize, usize)>,
+    note_font: NoteFont,
+) -> LayoutJob {
     let c = pal();
     let mut job = LayoutJob::default();
-    let (family, strong, headline, base) = if serif {
-        (
-            theme::serif(),
-            theme::serif_semibold(),
-            theme::serif_semibold(),
-            16.0,
-        )
-    } else {
-        (
-            FontFamily::Proportional,
-            theme::semibold(),
-            theme::display(),
-            15.0,
-        )
+    let family = note_font.family();
+    let (strong, headline, base) = match note_font {
+        NoteFont::Sans => (theme::semibold(), theme::display(), 15.0),
+        NoteFont::Serif => (theme::serif_semibold(), theme::serif_semibold(), 16.0),
+        NoteFont::Mono => (family.clone(), family.clone(), 15.0),
     };
     let body = FontId::new(base, family.clone());
     let hidden = TextFormat {
@@ -684,6 +934,9 @@ pub fn format_markdown(text: &str, active: Option<(usize, usize)>, serif: bool) 
                 Inline::Mark if !shown => format = hidden.clone(),
                 Inline::Mark => format.color = c.muted,
                 Inline::Bold => {
+                    if note_font == NoteFont::Mono && !done {
+                        format.color = c.text;
+                    }
                     format.font_id = FontId::new(
                         size,
                         if heading.is_some() {
@@ -720,24 +973,87 @@ enum Action {
     Link,
     /// Makes the caret's line a heading of this level; 0 (or the same level) a paragraph.
     Heading(usize),
+    LinePrefix(&'static str),
 }
 
 type Label = fn() -> &'static str;
+type MenuItem = (Action, Icon, Label, &'static str);
 
-/// The right-click menu, with each shortcut.
-const MENU: [(Action, Label, &str); 8] = [
-    (Action::Wrap("**"), || tr("Gras", "Bold"), "Ctrl+B"),
-    (Action::Wrap("_"), || tr("Italique", "Italic"), "Ctrl+I"),
-    (
-        Action::Wrap("~~"),
-        || tr("Barré", "Strikethrough"),
-        "Ctrl+Shift+S",
-    ),
-    (Action::Wrap("`"), || tr("Code", "Code"), "Ctrl+E"),
-    (Action::Link, || tr("Lien", "Link"), "Ctrl+K"),
-    (Action::Heading(1), || tr("Titre 1", "Heading 1"), "Ctrl+1"),
-    (Action::Heading(2), || tr("Titre 2", "Heading 2"), "Ctrl+2"),
-    (Action::Heading(0), || tr("Texte", "Text"), "Ctrl+0"),
+/// The formatting groups shared by the toolbar and right-click menu.
+const MENU: [&[MenuItem]; 3] = [
+    &[
+        (
+            Action::Wrap("**"),
+            Icon::Bold,
+            || tr("Gras", "Bold"),
+            "Ctrl+B",
+        ),
+        (
+            Action::Wrap("_"),
+            Icon::Italic,
+            || tr("Italique", "Italic"),
+            "Ctrl+I",
+        ),
+        (
+            Action::Wrap("~~"),
+            Icon::Strikethrough,
+            || tr("Barré", "Strikethrough"),
+            "Ctrl+Shift+S",
+        ),
+        (
+            Action::Wrap("`"),
+            Icon::Code,
+            || tr("Code", "Code"),
+            "Ctrl+E",
+        ),
+        (Action::Link, Icon::Link, || tr("Lien", "Link"), "Ctrl+K"),
+    ],
+    &[
+        (
+            Action::Heading(1),
+            Icon::Heading1,
+            || tr("Titre 1", "Heading 1"),
+            "Ctrl+1",
+        ),
+        (
+            Action::Heading(2),
+            Icon::Heading2,
+            || tr("Titre 2", "Heading 2"),
+            "Ctrl+2",
+        ),
+        (
+            Action::Heading(0),
+            Icon::Pilcrow,
+            || tr("Texte", "Text"),
+            "Ctrl+0",
+        ),
+    ],
+    &[
+        (
+            Action::LinePrefix("- "),
+            Icon::List,
+            || tr("Liste à puces", "Bulleted list"),
+            "Ctrl+Shift+8",
+        ),
+        (
+            Action::LinePrefix("1. "),
+            Icon::ListOrdered,
+            || tr("Liste numérotée", "Numbered list"),
+            "Ctrl+Shift+7",
+        ),
+        (
+            Action::LinePrefix("- [ ] "),
+            Icon::ListTodo,
+            || tr("Case à cocher", "Checkbox"),
+            "Ctrl+Shift+9",
+        ),
+        (
+            Action::LinePrefix("> "),
+            Icon::Quote,
+            || tr("Citation", "Quote"),
+            "Ctrl+Shift+Q",
+        ),
+    ],
 ];
 
 /// The formatting shortcut pressed this frame, taken out of the input so nothing else acts
@@ -767,11 +1083,15 @@ fn shortcut(ui: &egui::Ui) -> Option<Action> {
                 (Key::E, false) => Some(Action::Wrap("`")),
                 (Key::S, true) => Some(Action::Wrap("~~")),
                 (Key::K, false) => Some(Action::Link),
+                (Key::Q, true) => Some(Action::LinePrefix("> ")),
                 _ => match digit {
                     Key::Num0 => Some(Action::Heading(0)),
                     Key::Num1 => Some(Action::Heading(1)),
                     Key::Num2 => Some(Action::Heading(2)),
                     Key::Num3 => Some(Action::Heading(3)),
+                    Key::Num7 if modifiers.shift => Some(Action::LinePrefix("1. ")),
+                    Key::Num8 if modifiers.shift => Some(Action::LinePrefix("- ")),
+                    Key::Num9 if modifiers.shift => Some(Action::LinePrefix("- [ ] ")),
                     _ => None,
                 },
             };
@@ -799,10 +1119,12 @@ fn line_of(text: &str, at: usize) -> usize {
 fn apply(ctx: &egui::Context, id: egui::Id, text: &mut String, action: Action) -> bool {
     let len = text.chars().count();
     let (a, b) = selection(ctx, id).unwrap_or((len, len));
+    let (a, b) = (a.min(len), b.min(len));
     let (new, (from, to)) = match action {
         Action::Wrap(sign) => wrap(text, a, b, sign),
         Action::Link => link(text, a, b),
         Action::Heading(level) => heading(text, a, level),
+        Action::LinePrefix(prefix) => toggle_line_prefix(text, a, b, prefix),
     };
     if new == *text {
         return false;
@@ -874,6 +1196,76 @@ fn heading(text: &str, at: usize, level: usize) -> (String, (usize, usize)) {
     let new =
         t[..start].iter().collect::<String>() + &new_line + &t[end..].iter().collect::<String>();
     (new, (at, at))
+}
+
+/// The marker on a line, as a canonical prefix and the original spelling.
+fn line_marker(line: &str) -> (&str, &str) {
+    for (markers, prefix) in [
+        (
+            &[
+                "- [ ] ", "- [x] ", "- [X] ", "* [ ] ", "* [x] ", "* [X] ", "+ [ ] ", "+ [x] ",
+                "+ [X] ", "[] ", "[ ] ", "[x] ", "[X] ",
+            ][..],
+            "- [ ] ",
+        ),
+        (&["- ", "* ", "+ "][..], "- "),
+        (&["> "][..], "> "),
+        (&["# ", "## ", "### "][..], "# "),
+    ] {
+        if let Some(&marker) = markers.iter().find(|&&m| line.starts_with(m)) {
+            return (prefix, marker);
+        }
+    }
+    let digits = line.bytes().take_while(u8::is_ascii_digit).count();
+    if digits > 0 && (line[digits..].starts_with(". ") || line[digits..].starts_with(") ")) {
+        return ("1. ", &line[..digits + 2]);
+    }
+    ("", "")
+}
+
+fn toggle_line_prefix(text: &str, a: usize, b: usize, prefix: &str) -> (String, (usize, usize)) {
+    let chars: Vec<_> = text.chars().collect();
+    let (start, _) = line_at(text, a);
+    // A selection ending at the beginning of the next line does not include that line.
+    let (_, end) = line_at(text, b.saturating_sub(1).max(a));
+    let selected: String = chars[start..end].iter().collect();
+    let remove = selected
+        .split('\n')
+        .all(|line| line_marker(line.trim_start()).0 == prefix);
+    let mut result: String = chars[..start].iter().collect();
+    let (mut from, mut to) = (a, b);
+    let mut line_start = start;
+    for (i, line) in selected.split('\n').enumerate() {
+        if i > 0 {
+            result.push('\n');
+        }
+        let body = line.trim_start();
+        let indent = &line[..line.len() - body.len()];
+        let (kind, old) = line_marker(body);
+        let new = if remove {
+            ""
+        } else if kind == prefix {
+            old
+        } else {
+            prefix
+        };
+        let marker_start = line_start + indent.chars().count();
+        let move_cursor = |at: usize| {
+            if at < marker_start || old == new {
+                at
+            } else {
+                marker_start + (at - marker_start).saturating_sub(old.len()) + new.len()
+            }
+        };
+        from = move_cursor(from);
+        to = move_cursor(to);
+        result.push_str(indent);
+        result.push_str(new);
+        result.push_str(&body[old.len()..]);
+        line_start += line.chars().count() - old.len() + new.len() + 1;
+    }
+    result.extend(&chars[end..]);
+    (result, (from, to))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -949,6 +1341,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn typed_fence_opens_its_own_editor() {
+        let (parts, focus, caret) = split_code_fences("Avant\n```\nAprès", Some(9)).unwrap();
+        assert!(
+            matches!(&parts[..], [Segment::Text(a), Segment::Code(b), Segment::Text(c)]
+            if a == "Avant" && b.is_empty() && c == "Après")
+        );
+        assert_eq!((focus, caret), (1, 0));
+        assert_eq!(
+            strip_closing_fence("  let x = 1;\n\n```"),
+            Some("  let x = 1;\n")
+        );
+    }
+
+    #[test]
+    fn pasted_code_keeps_its_whitespace_and_the_text_that_follows() {
+        let (parts, focus, caret) =
+            split_code_fences("Avant\n```rust\n  let x = 1;\n\n```\nAprès", None).unwrap();
+        assert_eq!((focus, caret), (2, 5));
+        let saved = blocks(&parts);
+        assert_eq!(saved[1].kind, "code");
+        assert_eq!(saved[1].text, "  let x = 1;\n");
+        assert_eq!(saved[2].text, "Après");
+        assert!(matches!(&segments(&saved)[1], Segment::Code(code) if code == &saved[1].text));
+    }
+
+    #[test]
     fn spans_join_back_to_the_text() {
         let text = "a **b** *c* `d` ~~e~~ _f_ [[g h]] 2 * 3, **open [[x";
         let spans = inline_spans(text);
@@ -974,8 +1392,8 @@ mod tests {
     fn formatting_keeps_every_character() {
         let text = "# Titre\n- [ ] **à faire**\n```\ncode\n```\n> cité";
         for active in [None, Some((0, 0)), Some((1, 3))] {
-            for serif in [false, true] {
-                assert_eq!(format_markdown(text, active, serif).text, text);
+            for font in [NoteFont::Sans, NoteFont::Serif, NoteFont::Mono] {
+                assert_eq!(format_markdown(text, active, font).text, text);
             }
         }
     }
@@ -993,9 +1411,9 @@ mod tests {
                 .color
                 == Color32::TRANSPARENT
         };
-        let off = format_markdown(text, None, false);
+        let off = format_markdown(text, None, NoteFont::Sans);
         assert!(hidden(&off, "# ") && hidden(&off, "**"));
-        let on = format_markdown(text, Some((1, 1)), false);
+        let on = format_markdown(text, Some((1, 1)), NoteFont::Sans);
         assert!(hidden(&on, "# ") && !hidden(&on, "**"));
     }
 
@@ -1019,11 +1437,45 @@ mod tests {
     }
 
     #[test]
+    fn toggles_line_formats_and_keeps_the_selection() {
+        let text = "é\n  b\nc";
+        for prefix in ["- ", "1. ", "- [ ] ", "> "] {
+            let (formatted, (a, b)) = toggle_line_prefix(text, 0, 6, prefix);
+            assert_eq!(formatted, format!("{prefix}é\n  {prefix}b\nc"));
+            assert_eq!((a, b), (prefix.len(), 6 + 2 * prefix.len()));
+            assert_eq!(
+                toggle_line_prefix(&formatted, a, b, prefix),
+                (text.to_owned(), (0, 6))
+            );
+        }
+        assert_eq!(
+            toggle_line_prefix("  12) é", 7, 7, "1. "),
+            ("  é".to_owned(), (3, 3))
+        );
+        assert_eq!(
+            toggle_line_prefix("- [x] done", 8, 8, "- "),
+            ("- done".to_owned(), (4, 4))
+        );
+    }
+
+    #[test]
     fn finds_the_link_under_the_caret() {
         let t = "a\nvoir [[Chapitre 2]] ici";
         assert_eq!(link_at(t, 9).as_deref(), Some("Chapitre 2"));
         assert_eq!(link_at(t, 3), None);
         assert_eq!(link_at(t, 0), None);
+    }
+
+    #[test]
+    fn indents_list_lines_and_keeps_the_caret_on_the_same_text() {
+        let (nested, caret) = indent_line("- a\n- éb", 5, 1);
+        assert_eq!(nested, "- a\n  - éb");
+        assert_eq!(caret, 7);
+        assert_eq!(indent_line(&nested, caret, -1), ("- a\n- éb".into(), 5));
+        assert_eq!(indent_line("- [x] done", 4, 1).0, "  - [x] done");
+        assert_eq!(indent_line("12) twelve", 3, 1).0, "  12) twelve");
+        assert_eq!(indent_line("plain", 3, 1), ("plain".into(), 3));
+        assert_eq!(indent_line("- root", 2, -1), ("- root".into(), 2));
     }
 
     #[test]
@@ -1061,7 +1513,7 @@ mod tests {
         let blocks = rules::markdown_to_blocks("a\n\n![](attachment:0b8f-12)\n\nb");
         let mut segs = segments(&blocks);
         assert!(
-            matches!(&segs[..], [Segment::Text(_), Segment::Image(id), Segment::Text(_)] if id == "0b8f-12")
+            matches!(&segs[..], [Segment::Text(_), Segment::Image(id, _), Segment::Text(_)] if id == "0b8f-12")
         );
         insert_image(&mut segs, 2, "ff".into());
         assert_eq!(

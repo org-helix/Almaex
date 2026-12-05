@@ -1,13 +1,14 @@
 import { dayKey, runScore, streak, type Run, type SystemDetail } from '@helix-study/shared';
-import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { CheckSquare, PenLine, Pencil, Play, Star, Timer, Trash } from 'lucide-react-native';
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import { ActivityIndicator, Alert, View } from 'react-native';
 import { SystemCuboid } from '../../components/systems/CuboidTile';
 import { Button, Card, ErrorText, Eyebrow, IconButton, ListRow, Screen, Txt } from '../../components/ui';
 import { errorText, useApp } from '../../lib/app';
 import { startOfDay, todayKey } from '../../lib/dates';
 import { radius, space } from '../../lib/theme';
+import { useCachedApi } from '../../lib/useCachedApi';
 
 const kindIcon = { check: CheckSquare, timer: Timer, note: PenLine, rating: Star };
 
@@ -18,23 +19,14 @@ const minutesBetween = (run: Run) =>
 export default function SystemScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { api, t, colors, lang } = useApp();
-  const [system, setSystem] = useState<SystemDetail | null>(null);
+  const { data: system, error: cacheError, reload: load } = useCachedApi<SystemDetail>(`/api/systems/${id}`);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-
-  const load = useCallback(async () => {
-    try {
-      setSystem(await api<SystemDetail>(`/api/systems/${id}`));
-    } catch (e) {
-      setError(errorText(e, t));
-    }
-  }, [api, id, t]);
-  useFocusEffect(useCallback(() => void load(), [load]));
 
   if (!system) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', backgroundColor: colors.canvas, padding: space(5) }}>
-        {error ? <ErrorText>{error}</ErrorText> : <ActivityIndicator color={colors.accent} />}
+        {error || cacheError ? <ErrorText>{error || cacheError}</ErrorText> : <ActivityIndicator color={colors.accent} />}
       </View>
     );
   }

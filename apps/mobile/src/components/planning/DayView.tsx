@@ -3,13 +3,13 @@
  * side by side where they overlap. Tapping an hour plans a block there.
  */
 import { dayKey, layoutDay, type CalendarEvents, type CalendarSub, type Task, type Timeblock } from '@helix-study/shared';
-import { useFocusEffect } from 'expo-router';
 import { ChevronLeft, ChevronRight } from 'lucide-react-native';
-import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
-import { errorText, useApp } from '../../lib/app';
+import { useApp } from '../../lib/app';
 import { addDays, dayLabel, startOfDay, timeLabel } from '../../lib/dates';
 import { radius, space } from '../../lib/theme';
+import { useCachedApi } from '../../lib/useCachedApi';
 import { Chip, ErrorText, IconButton, Txt } from '../ui';
 import { BlockSheet, type BlockDraft } from './BlockSheet';
 
@@ -22,32 +22,18 @@ type Item =
 
 /** `day` and `setDay` belong to the planning, so the week and the month can open a day here. */
 export function DayView({ tasks, onChanged, day, setDay }: { tasks: Task[]; onChanged: () => void; day: Date; setDay: (change: (d: Date) => Date) => void }) {
-  const { api, t, colors, lang } = useApp();
-  const [blocks, setBlocks] = useState<Timeblock[]>([]);
-  const [events, setEvents] = useState<CalendarEvents>({ events: [], failed: [] });
-  const [subs, setSubs] = useState<CalendarSub[]>([]);
-  const [error, setError] = useState('');
+  const { t, colors, lang } = useApp();
   const [draft, setDraft] = useState<BlockDraft | null>(null);
   const [now, setNow] = useState(() => new Date());
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
 
-  const load = useCallback(async () => {
-    const range = `from=${encodeURIComponent(day.toISOString())}&to=${encodeURIComponent(addDays(day, 1).toISOString())}`;
-    try {
-      const [b, e, s] = await Promise.all([
-        api<Timeblock[]>(`/api/timeblocks?${range}`),
-        api<CalendarEvents>(`/api/calendars/events?${range}`),
-        api<CalendarSub[]>('/api/calendars'),
-      ]);
-      setBlocks(b);
-      setEvents(e);
-      setSubs(s);
-      setError('');
-    } catch (e) {
-      setError(errorText(e, t));
-    }
-  }, [api, day, t]);
-  useFocusEffect(useCallback(() => void load(), [load]));
+  const range = `from=${encodeURIComponent(day.toISOString())}&to=${encodeURIComponent(addDays(day, 1).toISOString())}`;
+  const blockQuery = useCachedApi<Timeblock[]>(`/api/timeblocks?${range}`);
+  const eventQuery = useCachedApi<CalendarEvents>(`/api/calendars/events?${range}`);
+  const calendarQuery = useCachedApi<CalendarSub[]>('/api/calendars');
+  const blocks = blockQuery.data ?? [];
+  const events = eventQuery.data ?? { events: [], failed: [] };
+  const subs = calendarQuery.data ?? [];
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 60_000);
@@ -99,7 +85,7 @@ export function DayView({ tasks, onChanged, day, setDay }: { tasks: Task[]; onCh
         ))}
       </View>
       <View style={{ paddingHorizontal: space(4) }}>
-        <ErrorText>{error}</ErrorText>
+        <ErrorText>{blockQuery.error || eventQuery.error || calendarQuery.error}</ErrorText>
         {events.failed.map((f) => (
           <ErrorText key={f.calendarId}>{t.calendarFailed(calendarName(f.calendarId))}</ErrorText>
         ))}
@@ -207,7 +193,7 @@ export function DayView({ tasks, onChanged, day, setDay }: { tasks: Task[]; onCh
         onClose={() => setDraft(null)}
         onSaved={() => {
           setDraft(null);
-          load();
+          void blockQuery.reload();
           onChanged();
         }}
       />

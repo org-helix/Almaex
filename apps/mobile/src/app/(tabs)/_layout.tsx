@@ -1,5 +1,5 @@
 import { Redirect, router, Tabs } from 'expo-router';
-import { CalendarDays, CalendarSync, FileText, Repeat, Settings, Waypoints, type LucideIcon } from 'lucide-react-native';
+import { BookOpen, CalendarDays, CalendarSync, FileText, ListTodo, Settings, Waypoints, type LucideIcon } from 'lucide-react-native';
 import { SideBar } from '../../components/nav/SideBar';
 import { IconButton } from '../../components/ui';
 import type { ColorValue } from 'react-native';
@@ -31,7 +31,15 @@ export default function TabsLayout() {
         sceneStyle: { backgroundColor: colors.canvas },
       }}
     >
-      <Tabs.Screen name="notes" options={{ title: t.tabNotes, headerShown: false, tabBarIcon: icon(FileText) }} />
+      <Tabs.Screen
+        name="notes"
+        options={{ title: t.tabNotes, headerShown: false, tabBarIcon: icon(FileText) }}
+        listeners={({ navigation }) => ({
+          tabPress: (event) => {
+            if (navigation.isFocused()) event.preventDefault();
+          },
+        })}
+      />
       <Tabs.Screen name="graph" options={{ title: t.tabGraph, tabBarIcon: icon(Waypoints) }} />
       <Tabs.Screen
         name="planning"
@@ -41,7 +49,11 @@ export default function TabsLayout() {
           headerRight: () => <IconButton icon={CalendarSync} label={t.calendars} onPress={() => router.push('/calendars')} />,
         }}
       />
-      <Tabs.Screen name="systems" options={{ title: t.tabSystems, tabBarIcon: icon(Repeat) }} />
+      <Tabs.Screen name="tasks" options={{ title: t.viewTasks, tabBarIcon: icon(ListTodo) }} />
+      <Tabs.Screen
+        name="systems"
+        options={{ title: t.tabSystems, tabBarIcon: icon(BookOpen), tabBarLabelStyle: { fontFamily: fonts.medium, fontSize: 10 } }}
+      />
       <Tabs.Screen name="settings" options={{ title: t.tabSettings, tabBarIcon: icon(Settings) }} />
     </Tabs>
   );

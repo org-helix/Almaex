@@ -1,14 +1,13 @@
 # almaex : un seul serveur gratuit pour des étudiants ?
 
-3 décembre 2026. Analyse du code local (modifications non commitées comprises). Aucun test de charge : les chiffres de consommation sont des estimations.
+4 décembre 2026. Analyse du code local (modifications non commitées comprises). Aucun test de charge : les chiffres de consommation sont des estimations.
 
 ## Verdict
 
 | Question | Réponse |
 |---|---|
-| Aujourd'hui, tel quel | **1 seul compte.** `/api/setup` ne marche qu'une fois et il n'y a aucune route d'inscription. |
-| Après ajout de l'inscription, rien d'autre | **Environ 50 étudiants** (usage moyen), de 10 (intensif) à 100 (léger). |
-| Après ajout de l'inscription et d'une vérification des notes moins fréquente | **Environ 250 étudiants** en texte seul, **100 à 150** avec des images. |
+| Comptes | `/api/setup` crée l’administrateur. Les autres comptes s’inscrivent avec un code d’invitation via `/api/auth/register`. `MAX_USERS` vaut 100 par défaut. |
+| Capacité estimée | **Environ 300 étudiants** en usage moyen pour le seul quota de requêtes. Le plafond de comptes, le stockage des images et les autres quotas peuvent réduire ce nombre. |
 | À 0 € | Faisable pour une classe ou une promo pilote, pas pour une école entière. |
 
 ## Quotas gratuits
@@ -26,11 +25,11 @@
 
 Dépassement : Vercel bloque la fonction concernée (en général jusqu'à 30 jours), Neon suspend la base ou refuse les écritures. Rien n'est facturé.
 
-## Le point qui limite tout
+## Synchronisation des notes
 
-Une note ouverte est **retéléchargée en entier toutes les 2 secondes** (`apps/mobile/src/app/note/[id].tsx`, `CHECK_MS` ; même rythme dans `apps/desktop/src/notes.rs`).
+Une note ouverte est **retéléchargée en entier toutes les 30 secondes** quand l’application est au premier plan et qu’aucune modification locale n’attend d’être enregistrée. Le retour au premier plan déclenche aussi une vérification sur mobile et desktop.
 
-Soit 30 requêtes par minute et **1 800 par heure et par étudiant**, même sans rien taper.
+Cela représente deux requêtes par minute, soit **120 par heure et par note ouverte**, hors retours au premier plan.
 
 ## Requêtes disponibles (1 000 000 par mois)
 
@@ -40,7 +39,7 @@ Soit 30 requêtes par minute et **1 800 par heure et par étudiant**, même sans
 | 8 h/jour, 30 jours | 33 300 | 4 170 | 69 | 1,16 |
 | 8 h/jour, 20 jours | 50 000 | 6 250 | 104 | 1,74 |
 
-Sur la dernière ligne, cela représente en moyenne **3 à 4 notes ouvertes en même temps**.
+Sur la dernière ligne, cela représente en moyenne **52 notes ouvertes en même temps** pour les seules vérifications périodiques.
 
 Ce sont des moyennes à ne pas dépasser sur le mois, pas un débit maximal. Les pics sont permis. Débit instantané supposé : de l'ordre de 100 requêtes/s par instance (non mesuré ; le code ouvre une seule connexion à la base par instance, Vercel ajoute des instances si besoin).
 
@@ -48,13 +47,13 @@ Ce sont des moyennes à ne pas dépasser sur le mois, pas un débit maximal. Les
 
 Hypothèses : 20 jours actifs par mois, 100 autres requêtes par heure d'utilisation environ.
 
-| Profil | Note ouverte par jour | Requêtes/mois (actuel) | Étudiants (actuel) | Étudiants (vérification toutes les 30 s) |
-|---|---|---|---|---|
-| Léger | 15 min | ~10 000 | ~100 | ~500 |
-| Moyen | 30 min | ~20 000 | ~50 | ~300 |
-| Intensif | 3 h | ~112 000 | ~9 | ~60 |
+| Profil | Note ouverte par jour | Requêtes/mois par étudiant | Étudiants selon le quota de requêtes |
+|---|---|---|---|
+| Léger | 15 min | ~1 100 | ~900 |
+| Moyen | 30 min | ~2 200 | ~450 |
+| Intensif | 3 h | ~13 200 | ~75 |
 
-La dernière colonne ne compte que le quota de requêtes ; les autres quotas ci-dessous peuvent la plafonner.
+Ces calculs appliquent les 100 autres requêtes par heure au même temps d’utilisation que celui du tableau. Avec 1 heure d’utilisation par jour, dont 30 minutes de note ouverte, on obtient environ 3 200 requêtes par mois et par étudiant, soit environ 300 étudiants.
 
 ## Les autres plafonds
 
@@ -72,18 +71,17 @@ La dernière colonne ne compte que le quota de requêtes ; les autres quotas ci-
 
 ## À faire avant d'ouvrir aux étudiants
 
-1. **Inscription** (indispensable), avec code d'invitation pour que n'importe qui ne puisse pas remplir la base. Les données sont déjà séparées par utilisateur (`userId`).
-2. **Ralentir la vérification** : 30 s au lieu de 2 s, sur mobile et desktop. Mieux : ne renvoyer que la date de modification.
-3. **Quota d'images par étudiant**. Il n'y en a aucun aujourd'hui : un seul compte peut remplir le Go.
-4. **Même région en Europe** pour Vercel et Neon (les fonctions Vercel sont aux États-Unis par défaut).
-5. **Sauvegardes** : l'offre gratuite ne permet de revenir que 6 h en arrière.
-6. **Mot de passe oublié** : à prévoir.
+1. **Alléger la vérification** en ne renvoyant que la date de modification, puis télécharger la note si nécessaire.
+2. **Stockage des images**. `IMAGE_QUOTA_MB` vaut 8 par compte par défaut.
+3. **Même région en Europe** pour Vercel et Neon (les fonctions Vercel sont aux États-Unis par défaut).
+4. **Sauvegardes**. L’offre gratuite ne permet de revenir que 6 h en arrière.
+5. **Mot de passe oublié** à prévoir.
 
 ## Risques non techniques
 
 - Le plan Hobby de Vercel est réservé à un usage personnel et non commercial. Héberger gratuitement des camarades n'est pas explicitement traité par les pages lues : vérifier les conditions d'utilisation. Toute facturation, même symbolique, sort du plan.
 - Vous deviendrez responsable des données d'autres personnes (RGPD) : information, suppression de compte, sécurité.
-- L'application est conçue pour « un serveur par personne ». Faire déployer son propre serveur gratuit à chaque étudiant (déjà possible) évite tous les plafonds partagés, au prix d'une installation pour chacun.
+- Chaque étudiant peut aussi héberger son propre serveur pour disposer de quotas indépendants, au prix d’une installation individuelle.
 
 ## Sources
 

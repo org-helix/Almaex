@@ -3,7 +3,8 @@
  * and `api()` to call the server. Stored in the system keychain (expo-secure-store).
  */
 import { GLOBAL_SERVER, type Health, type User } from '@helix-study/shared';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { dataCache } from './cache';
 import { dictionaries, systemLang, type Lang } from './i18n';
 import { storage as store } from './storage';
 import { dark, light, type Palette } from './theme';
@@ -80,6 +81,17 @@ interface App {
   reload: () => void;
 }
 
+const FolderContext = createContext<{
+  expanded: ReadonlySet<string>;
+  setExpanded: Dispatch<SetStateAction<ReadonlySet<string>>>;
+} | null>(null);
+
+export function useExpandedFolders() {
+  const folders = useContext(FolderContext);
+  if (!folders) throw new Error('useExpandedFolders outside AppProvider');
+  return folders;
+}
+
 const Context = createContext<App | null>(null);
 
 export function useApp(): App {
@@ -97,9 +109,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [isDark, setDarkState] = useState(true);
   const [motion, setMotionState] = useState(true);
   const [menuRight, setMenuRightState] = useState(false);
+  const [expandedFolders, setExpandedFolders] = useState<ReadonlySet<string>>(() => new Set());
   const [attempt, setAttempt] = useState(0);
 
-  // Start: read what was saved, then fetch the user (online-only for now).
+  // Start with the last account and cache: reading still works offline, /api/me revalidates.
   useEffect(() => {
     (async () => {
       const [s, tk, l, th, mo, menu] = await Promise.all(['server', 'token', 'lang', 'theme', 'motion', 'menu'].map(store.get));
@@ -110,23 +123,37 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setServer(s);
       setToken(tk);
       if (!s || !tk) return setStatus('signedOut');
+      const cached = await dataCache.restoreUser(s);
+      if (cached) {
+        await dataCache.configure(s, cached);
+        setUser(cached);
+        setStatus('ready');
+      }
       try {
-        setUser(await request<User>(s, '/api/me', 'GET', undefined, tk));
+        const fresh = await request<User>(s, '/api/me', 'GET', undefined, tk);
+        if (cached) await dataCache.rememberUser(fresh);
+        else await dataCache.configure(s, fresh);
+        setUser(fresh);
         setStatus('ready');
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) {
+          await dataCache.clear();
           await store.set('token', null);
           setToken(null);
+          setUser(null);
+          setExpandedFolders(new Set());
           setStatus('signedOut');
-        } else setStatus('offline');
+        } else if (!cached) setStatus('offline');
       }
     })();
   }, [attempt]);
 
   const signOutLocal = useCallback(async () => {
+    await dataCache.clear();
     await store.set('token', null);
     setToken(null);
     setUser(null);
+    setExpandedFolders(new Set());
     setStatus('signedOut');
   }, []);
 
@@ -138,17 +165,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
       lang,
       t: dictionaries[lang],
       colors: isDark ? dark : light,
-      api: async (path, method, body) => {
+      api: async <T,>(path: string, method: Method = 'GET', body?: unknown) => {
         if (!server) throw new ApiError(0, 'unreachable');
+        const session = dataCache.sessionId;
+        const ticket = method === 'GET' && path !== '/api/calendars/feed' ? dataCache.ticket(path) : null;
         try {
-          return await request(server, path, method, body, token);
+          const result = await request<T>(server, path, method, body, token);
+          if (session === dataCache.sessionId) {
+            if (ticket) dataCache.commit(ticket, path, result);
+            else dataCache.mutated(method, path, result);
+          }
+          return result;
         } catch (e) {
-          if (e instanceof ApiError && e.status === 401) await signOutLocal();
+          if (e instanceof ApiError && e.status === 401 && session === dataCache.sessionId) await signOutLocal();
           throw e;
         }
       },
       fetchRaw: async (path, init = {}) => {
         if (!server) throw new ApiError(0, 'unreachable');
+        const session = dataCache.sessionId;
         let res: Response;
         try {
           res = await fetch(server + path, {
@@ -159,7 +194,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         } catch {
           throw new ApiError(0, 'unreachable');
         }
-        if (res.status === 401) await signOutLocal();
+        if (res.status === 401 && session === dataCache.sessionId) await signOutLocal();
         if (!res.ok) {
           const data = await res.json().catch(() => ({}));
           throw new ApiError(res.status, (data as { error?: string }).error ?? `HTTP ${res.status}`);
@@ -178,9 +213,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
       signIn: async (s, tk, u) => {
         await Promise.all([store.set('server', s), store.set('token', tk)]);
+        await dataCache.configure(s, u);
         setServer(s);
         setToken(tk);
         setUser(u);
+        setExpandedFolders(new Set());
         setStatus('ready');
       },
       signOut: async () => {
@@ -204,7 +241,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [status, server, token, user, lang, isDark, motion, menuRight, signOutLocal],
   );
 
-  return <Context.Provider value={value}>{children}</Context.Provider>;
+  return (
+    <Context.Provider value={value}>
+      <FolderContext.Provider value={{ expanded: expandedFolders, setExpanded: setExpandedFolders }}>
+        {children}
+      </FolderContext.Provider>
+    </Context.Provider>
+  );
 }
 
 /** The message to show for an error from `request`. */

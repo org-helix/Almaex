@@ -131,15 +131,23 @@ pub enum Tint {
     Forest,
     Plum,
     Graphite,
+    Rose,
+    Sable,
+    Lagon,
+    Nuit,
 }
 
 impl Tint {
-    pub const ALL: [Tint; 5] = [
+    pub const ALL: [Tint; 9] = [
         Tint::Sunset,
         Tint::Ocean,
         Tint::Forest,
         Tint::Plum,
         Tint::Graphite,
+        Tint::Rose,
+        Tint::Sable,
+        Tint::Lagon,
+        Tint::Nuit,
     ];
 
     pub fn label(self) -> &'static str {
@@ -149,7 +157,15 @@ impl Tint {
             Tint::Forest => crate::i18n::tr("Forêt", "Forest"),
             Tint::Plum => crate::i18n::tr("Prune", "Plum"),
             Tint::Graphite => crate::i18n::tr("Graphite", "Graphite"),
+            Tint::Rose => crate::i18n::tr("Rose", "Rose"),
+            Tint::Sable => crate::i18n::tr("Sable", "Sand"),
+            Tint::Lagon => crate::i18n::tr("Lagon", "Lagoon"),
+            Tint::Nuit => crate::i18n::tr("Nuit", "Midnight"),
         }
+    }
+
+    pub fn swatch(self, dark: bool) -> Color32 {
+        PALETTES[self as usize][usize::from(!dark)].highlight
     }
 }
 
@@ -191,7 +207,7 @@ const fn tinted(base: [u32; 7]) -> [Palette; 2] {
     ]
 }
 
-static PALETTES: [[Palette; 2]; 5] = [
+static PALETTES: [[Palette; 2]; Tint::ALL.len()] = [
     [DARK, LIGHT],
     tinted([
         0x12181E, 0x1A222B, 0x1F3A52, 0x2F6E9E, 0x245678, 0x7FB2E5, 0xD6E6F3,
@@ -204,6 +220,18 @@ static PALETTES: [[Palette; 2]; 5] = [
     ]),
     tinted([
         0x161616, 0x202020, 0x3A3A3A, 0x4A4A4A, 0x333333, 0xD0D0D0, 0xE6E6E6,
+    ]),
+    tinted([
+        0x21151A, 0x2D1C24, 0x512435, 0x9F3F59, 0x7C2F46, 0xF08FAA, 0xF9DEE7,
+    ]),
+    tinted([
+        0x201B13, 0x2B2419, 0x483720, 0x795717, 0x5F4310, 0xD9B678, 0xF4E7CE,
+    ]),
+    tinted([
+        0x101D1C, 0x172827, 0x143C39, 0x1C6A64, 0x14524E, 0x68CFC1, 0xD8EFEB,
+    ]),
+    tinted([
+        0x141528, 0x1D2036, 0x2D325D, 0x4F51A0, 0x3E3E7E, 0xA7A9FA, 0xE4E6FA,
     ]),
 ];
 
@@ -252,14 +280,29 @@ pub fn icon(icon: lucide_icons::Icon, size: f32, color: Color32) -> RichText {
         .color(color)
 }
 
-/// A frameless button holding one icon, with a tooltip.
+/// An icon button with a frameless idle state and a tooltip.
 pub fn icon_button(ui: &mut Ui, glyph: lucide_icons::Icon, tip: &str) -> Response {
-    ui.add(
-        Button::new(icon(glyph, 16.0, pal().muted))
-            .frame(false)
-            .min_size(vec2(32.0, 32.0)),
-    )
-    .on_hover_text(tip)
+    let (rect, response) = ui.allocate_exact_size(vec2(32.0, 32.0), egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, response.enabled(), tip));
+    let c = pal();
+    let pressed = response.enabled() && response.is_pointer_button_down_on();
+    let highlighted = response.enabled() && (pressed || response.hovered() || response.has_focus());
+    if ui.is_rect_visible(rect) {
+        if highlighted {
+            let fill = if pressed { c.selected } else { c.fill_hover };
+            ui.painter().rect_filled(rect, 8, fill);
+        }
+        ui.painter().text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            glyph.unicode(),
+            FontId::new(16.0, icons()),
+            if highlighted { c.text } else { c.muted },
+        );
+    }
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(tip)
 }
 
 /// Ink of the drawings, by the role stored in the note (same values as the mobile app),
@@ -286,25 +329,6 @@ fn drawing_ink(role: &str, dark: bool) -> Color32 {
         ("blue", false) => Color32::from_rgb(0x2F, 0x5D, 0x8C),
         (_, true) => AMBER,
         (_, false) => INK,
-    }
-}
-
-/// The three faces of the Systems blocks (top, left, right) and the light on their edges.
-pub fn cube_faces() -> [Color32; 4] {
-    if pal().dark {
-        [
-            Color32::from_rgb(0x3C, 0x33, 0x2B),
-            Color32::from_rgb(0x30, 0x28, 0x21),
-            Color32::from_rgb(0x28, 0x20, 0x1A),
-            amber(36),
-        ]
-    } else {
-        [
-            PAPER,
-            Color32::from_rgb(0xF1, 0xE9, 0xDB),
-            Color32::from_rgb(0xE4, 0xD9, 0xC7),
-            PAPER,
-        ]
     }
 }
 
@@ -543,12 +567,18 @@ mod tests {
 
     #[test]
     fn text_pairs_meet_wcag_aa() {
-        for p in PALETTES.iter().flatten() {
+        for (tint, p) in Tint::ALL
+            .into_iter()
+            .zip(&PALETTES)
+            .flat_map(|(tint, pair)| pair.iter().map(move |palette| (tint, palette)))
+        {
             let name = if p.dark { "dark" } else { "light" };
             for (fg, bg, what) in [
                 (p.text, p.canvas, "text on canvas"),
                 (p.text, p.panel, "text on panel"),
                 (p.text, p.selected, "text on selection"),
+                (p.highlight, p.canvas, "accent text on canvas"),
+                (p.highlight, p.panel, "accent text on panel"),
                 (p.on_accent, p.accent, "primary button"),
                 (p.on_accent, p.accent_hover, "hovered primary button"),
                 (p.error, p.panel, "error text"),
@@ -556,7 +586,7 @@ mod tests {
                 (p.ring, p.selected, "selected list item"),
             ] {
                 let ratio = contrast(fg, bg);
-                assert!(ratio >= 4.5, "{name}: {what} is {ratio:.2}:1");
+                assert!(ratio >= 4.5, "{tint:?} {name}: {what} is {ratio:.2}:1");
             }
         }
     }

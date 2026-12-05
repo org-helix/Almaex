@@ -14,7 +14,7 @@ const DURATION = 5000;
 
 /** A message at the bottom of the screen for a few seconds, with one action (Undo). */
 export function Toast({ message, onHide }: { message: ToastMessage | null; onHide: () => void }) {
-  const { colors } = useApp();
+  const { colors, motion } = useApp();
   useEffect(() => {
     if (!message) return;
     const timer = setTimeout(onHide, DURATION);
@@ -23,8 +23,8 @@ export function Toast({ message, onHide }: { message: ToastMessage | null; onHid
   if (!message) return null;
   return (
     <Animated.View
-      entering={FadeInDown.duration(200)}
-      exiting={FadeOutDown.duration(150)}
+      entering={motion ? FadeInDown.duration(200) : undefined}
+      exiting={motion ? FadeOutDown.duration(150) : undefined}
       accessibilityLiveRegion="polite"
       style={{ position: 'absolute', left: space(4), right: space(4), bottom: space(4), alignItems: 'center' }}
     >

@@ -1,6 +1,6 @@
 /** What the mobile app and the server exchange. The server validates every body with these. */
 import { z } from 'zod';
-import { blockTypes, type Block } from './blocks';
+import { blockTypes, maxBlockDepth, type Block } from './blocks';
 
 // ── Profile (asked once, after the account is created) ───────────────────────
 
@@ -46,21 +46,33 @@ export const GLOBAL_SERVER = 'https://almaex-ten.vercel.app';
 // ── Notes ───────────────────────────────────────────────────────────────────
 
 const id = z.uuid();
+const edge = z.number().min(0).max(1);
+const imageCropSchema = z.object({ left: edge, top: edge, right: edge, bottom: edge })
+  .refine(({ left, top, right, bottom }) => right - left >= 0.0199 && bottom - top >= 0.0199, 'Invalid image crop');
+export const imageLayoutSchema = z.object({
+  width: z.number().min(32).max(2048).optional(),
+  crop: imageCropSchema.optional(),
+});
+
 const blockSchema = z.object({
   id: z.string().min(1).max(40),
   type: z.enum(blockTypes),
   // Drawings keep their strokes in the text, as JSON.
   text: z.string().max(500_000),
   checked: z.boolean().optional(),
-});
+  depth: z.number().int().min(0).max(maxBlockDepth).optional(),
+  imageLayout: imageLayoutSchema.optional(),
+}).refine((block) => block.imageLayout === undefined || block.type === 'image', 'Image layout needs an image block');
 const blocks = z.array(blockSchema).max(5_000);
 
 export const folderCreateSchema = z.object({
   name: z.string().trim().min(1).max(100),
   parentId: id.nullable().default(null),
 });
-// Moving folders is not offered yet (it needs a check against moving one into itself).
-export const folderPatchSchema = z.object({ name: z.string().trim().min(1).max(100) });
+export const folderPatchSchema = z.object({
+  name: z.string().trim().min(1).max(100).optional(),
+  parentId: id.nullable().optional(),
+}).refine((changes) => changes.name !== undefined || changes.parentId !== undefined, 'No folder changes');
 export const noteCreateSchema = z.object({
   folderId: id.nullable().default(null),
   title: z.string().max(200).default(''),

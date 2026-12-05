@@ -30,6 +30,7 @@ function Root() {
         <Stack.Screen name="note/[id]" options={{ title: '' }} />
         <Stack.Screen name="calendars" options={{ title: t.calendars }} />
         <Stack.Screen name="trash" options={{ title: t.trash }} />
+        <Stack.Screen name="method/[id]" options={{ title: t.tabSystems }} />
         <Stack.Screen name="system/[id]" options={{ title: '' }} />
         <Stack.Screen name="system/edit" options={{ title: '', presentation: 'modal' }} />
         <Stack.Screen name="run/[id]" options={{ title: '', gestureEnabled: false }} />

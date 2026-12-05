@@ -3,14 +3,13 @@
  * a line per entry when there is room, dots on a phone). Tapping a day opens it in the day view.
  */
 import { dayKey, type CalendarEvents, type Task, type Timeblock } from '@helix-study/shared';
-import { useFocusEffect } from 'expo-router';
 import { ChevronLeft, ChevronRight } from 'lucide-react-native';
-import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
-import { errorText, useApp } from '../../lib/app';
+import { useApp } from '../../lib/app';
 import { addDays, addMonths, monthGrid, startOfDay, timeLabel, weekStart } from '../../lib/dates';
 import { useWide } from '../../lib/layout';
 import { radius, space } from '../../lib/theme';
+import { useCachedApi } from '../../lib/useCachedApi';
 import { ErrorText, IconButton, Txt } from '../ui';
 
 type Entry = { time: string; title: string; kind: 'block' | 'event' | 'task' };
@@ -28,27 +27,16 @@ export function PeriodView({
   tasks: Task[];
   openDay: (d: Date) => void;
 }) {
-  const { api, t, colors, lang } = useApp();
+  const { t, colors, lang } = useApp();
   const wide = useWide();
-  const [blocks, setBlocks] = useState<Timeblock[]>([]);
-  const [events, setEvents] = useState<CalendarEvents>({ events: [], failed: [] });
-  const [error, setError] = useState('');
-
   const days = mode === 'week' ? Array.from({ length: 7 }, (_, i) => addDays(weekStart(day), i)) : monthGrid(day);
   const from = days[0]!;
   const range = `from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(addDays(from, days.length).toISOString())}`;
 
-  const load = useCallback(async () => {
-    try {
-      const [b, e] = await Promise.all([api<Timeblock[]>(`/api/timeblocks?${range}`), api<CalendarEvents>(`/api/calendars/events?${range}`)]);
-      setBlocks(b);
-      setEvents(e);
-      setError('');
-    } catch (e) {
-      setError(errorText(e, t));
-    }
-  }, [api, t, range]);
-  useFocusEffect(useCallback(() => void load(), [load]));
+  const blockQuery = useCachedApi<Timeblock[]>(`/api/timeblocks?${range}`);
+  const eventQuery = useCachedApi<CalendarEvents>(`/api/calendars/events?${range}`);
+  const blocks = blockQuery.data ?? [];
+  const events = eventQuery.data?.events ?? [];
 
   /** What happens on `d`, by start time; tasks due that day last. */
   const entriesOf = (d: Date): Entry[] => {
@@ -56,7 +44,7 @@ export function PeriodView({
     const on = (s: string, e: string) => Date.parse(s) < b && Date.parse(e) > a;
     return [
       ...blocks.filter((x) => on(x.start, x.end)).map((x) => ({ start: x.start, title: x.title, kind: 'block' as const })),
-      ...events.events.filter((x) => on(x.start, x.end) || (x.allDay && dayKey(new Date(x.start)) === dayKey(d))).map((x) => ({ start: x.allDay ? '' : x.start, title: x.title, kind: 'event' as const })),
+      ...events.filter((x) => on(x.start, x.end) || (x.allDay && dayKey(new Date(x.start)) === dayKey(d))).map((x) => ({ start: x.allDay ? '' : x.start, title: x.title, kind: 'event' as const })),
     ]
       .sort((p, q) => p.start.localeCompare(q.start))
       .map((x): Entry => ({ time: x.start ? timeLabel(new Date(x.start), lang) : '', title: x.title, kind: x.kind }))
@@ -81,7 +69,7 @@ export function PeriodView({
         <IconButton icon={ChevronRight} label={t.nextPeriod} onPress={() => move(1)} />
       </View>
       <View style={{ paddingHorizontal: space(4) }}>
-        <ErrorText>{error}</ErrorText>
+        <ErrorText>{blockQuery.error || eventQuery.error}</ErrorText>
       </View>
       <ScrollView contentContainerStyle={{ padding: space(3), paddingBottom: space(10), gap: space(2), width: '100%', maxWidth: 1100, alignSelf: 'center' }}>
         {mode === 'week' &&

@@ -4,6 +4,7 @@ import {
   backspaceAtStart,
   blocksToMarkdown,
   editText,
+  indentBlock,
   inlineSpans,
   noteLinks,
   markdownToBlocks,
@@ -61,6 +62,14 @@ describe('editText', () => {
     expect(shape(edit.blocks)).toEqual([['bullet', 'a'], ['paragraph', '']]);
   });
 
+  it('keeps the indentation when a list continues or changes kind', () => {
+    const nested = { ...newBlock('todo', 'a'), checked: true, depth: 2 };
+    const edit = editText([nested], 0, 'a\nb');
+    expect(edit.blocks.map((block) => block.depth)).toEqual([2, 2]);
+    expect(setType(edit.blocks, 1, 'numbered').blocks[1]?.depth).toBe(2);
+    expect(setType(edit.blocks, 1, 'paragraph').blocks[1]).not.toHaveProperty('depth');
+  });
+
   it('turns pasted Markdown into blocks', () => {
     const edit = editText([newBlock()], 0, 'intro\n# Title\n- one\n- [x] done');
     expect(shape(edit.blocks)).toEqual([
@@ -78,6 +87,26 @@ describe('editText', () => {
     const closed = editText(code, 0, 'a\n```');
     expect(shape(closed.blocks)).toEqual([['code', 'a'], ['paragraph', '']]);
     expect(closed.focus).toBe(1);
+  });
+});
+
+describe('indentBlock', () => {
+  it('indents and outdents every list type without changing its contents', () => {
+    for (const type of ['bullet', 'numbered', 'todo'] as const) {
+      const original = { ...newBlock(type, 'item'), ...(type === 'todo' ? { checked: true } : {}) };
+      const once = indentBlock([original], 0, 1);
+      const twice = indentBlock(once.blocks, 0, 1);
+      expect(twice.blocks[0]).toMatchObject({ id: original.id, type, text: 'item', depth: 2 });
+      expect(twice.blocks[0]?.checked).toBe(original.checked);
+      const root = indentBlock(indentBlock(twice.blocks, 0, -1).blocks, 0, -1);
+      expect(root.blocks[0]).not.toHaveProperty('depth');
+      expect(indentBlock(root.blocks, 0, -1).blocks).toBe(root.blocks);
+    }
+  });
+
+  it('leaves paragraphs untouched', () => {
+    const blocks = [newBlock('paragraph', 'plain')];
+    expect(indentBlock(blocks, 0, 1).blocks).toBe(blocks);
   });
 });
 
@@ -180,6 +209,14 @@ describe('Markdown', () => {
       '### Fin',
     ].join('\n\n') + '\n';
     expect(blocksToMarkdown(markdownToBlocks(md))).toBe(md);
+  });
+
+  it('round-trips nested lists with two spaces and per-level numbering', () => {
+    const md = '- a\n  - b\n\n1. parent\n  1. child\n    1. grandchild\n2. next\n\n- [ ] first\n  - [x] second\n';
+    const blocks = markdownToBlocks(md);
+    expect(blocks.map((block) => block.depth ?? 0)).toEqual([0, 1, 0, 1, 2, 0, 0, 1]);
+    expect(blocksToMarkdown(blocks)).toBe(md);
+    expect(markdownToBlocks('   - odd')).toMatchObject([{ type: 'bullet', text: 'odd', depth: 1 }]);
   });
 
   it('reads CRLF and ignores blank lines', () => {
